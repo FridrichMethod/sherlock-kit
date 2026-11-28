@@ -50,6 +50,15 @@ reproduced here;
   workstation reached that node through a login node, over the control
   master; [a node with a running job](#a-node-with-a-running-job) records
   them.
+- On 2026-11-28, authorized by the owner and CPU only, the released 0.13.0
+  ran from a workstation over the control master: one batch job (1 CPU, 1 GB,
+  `--time 12m`) went to the set `normal,owners` through `shk submit --hold`
+  and `shk release`, after one `--preflight`, and three runs on `dev` (1 CPU
+  and 1 GB each) followed the `srun` form, two of them on one node while one
+  `ssh` call reached it.
+  [A job submitted to a partition set](#a-job-submitted-to-a-partition-set),
+  [the dev partition](#the-dev-partition) and
+  [a node with a running job](#a-node-with-a-running-job) record them.
 - A job pattern that worked: `#!/bin/bash -l`, no `#SBATCH` lines,
   `module load ...`, the toolkit wheel unzipped into `$L_SCRATCH_JOB` and put
   on `PYTHONPATH`, thread variables set to 1, results written into the run
@@ -183,6 +192,26 @@ received SIGTERM, as a harness timeout sends it, and returned 255.
   lived until the script ended or the time limit came, whichever was first
   (inferred).
 
+`dev` takes no node request. On 2026-11-28 the same command with
+`--nodelist=NODE --immediate=60`, naming the node on which another run of the
+user was in progress, printed on stderr, the first two lines inside a box:
+
+```text
+srun:  WARNING: requesting nodes not allowed
+srun:  The -w flag is not allowed in the 'dev' partition, ignoring.
+srun: error: Unable to create step for job N: Requested nodes are busy
+```
+
+- The local `ssh` returned 1 after 62 s, and the script never ran.
+- The job was allocated all the same, on the node that the request had named,
+  and held 1 CPU there for 57 s. Accounting shows it `FAILED` with exit code
+  `1:0`, and the job record gave `RaisedSignal:1(Hangup)` as its reason. Why
+  the step was refused was not determined.
+- The same command without a node request then started on that node within
+  seconds. All three runs of that day landed on one node without asking for
+  it, so two short CPU runs that overlap are likely, not certain, to share a
+  node.
+
 Not observed: `--gpus` on `dev` (this repository never submits GPU work while
 it is developed or tested); what `--immediate` does when `dev` has no free
 resources; the per-user limits of `dev` that Slurm enforces; what `srun`
@@ -245,14 +274,32 @@ The second call asked to sleep until 20 s after the end of the job's script:
   `COMPLETED` with exit code `0:0` after 178 s; the two sessions changed
   neither its state nor its exit code.
 
+On 2026-11-28 two such runs of the user (1 CPU and 1 GB each) overlapped on
+one node: the first had run for three minutes when the second started, and
+one call of the form above reached the node 11 s after that start.
+
+- The session joined the job that had started later. `SLURM_JOB_ID` was that
+  job's id, and the session's processes were under
+  `/slurm/uid_<uid>/job_N/step_extern` of that job for the freezer, memory,
+  devices, cpuset and cpu controllers.
+- This is the default that
+  [Slurm's `pam_slurm_adopt` documentation](https://slurm.schedmd.com/pam_slurm_adopt.html)
+  describes: a connection from a login node, whose source job the module
+  cannot locate, falls under `action_unknown`, and its default `newest` picks
+  the newest job on the node. Sherlock's setting was not read, and the later
+  job also had the higher job id, so one look does not tell the two orders
+  apart.
+- `ps -u <uid>` listed the processes of both jobs, and `/proc/PID/cgroup`
+  named the job of each: the earlier job's processes under its own
+  `job_N/step_0`, beside those of the job that the session had joined.
+- The call took about a second and returned 0; both runs ended `COMPLETED`
+  with exit code `0:0`.
+
 Not observed: a node without a job of the user, which by the site's
 documentation refuses the connection with
 `Access denied by pam_slurm_adopt: you have no active jobs on this node`; a
-node that runs two jobs of the user (by
-[Slurm's `pam_slurm_adopt` documentation](https://slurm.schedmd.com/pam_slurm_adopt.html)
-a connection from a login node, whose source job the module cannot locate,
-falls under `action_unknown`, and its default `newest` picks the newest job
-on the node; Sherlock's setting was not read); a batch job instead of an
+node that runs more than two jobs of the user, or two tasks of one array; a
+batch job instead of an
 `srun` allocation; a multi-node job; GPUs in a session, since this repository
 never submits GPU work while it is developed or tested; a session that
 exceeds the job's memory; `ssh` from one compute node to another; and
@@ -408,8 +455,53 @@ the earliest start: the set with `bioe` got the later estimate. The will-run
 test of that set names one job that the request would preempt on a `bioe`
 node; whose job it is was not read.
 
-Not observed: PreemptType, `EnforcePartLimits`, the QOS limits, and a real
-`sbatch` with a list that includes `owners`.
+Not observed: PreemptType, `EnforcePartLimits`, the QOS limits, and a job of a
+set that starts in `owners`.
+
+## A job submitted to a partition set
+
+On 2026-11-28 one CPU-only batch job went to the set `normal,owners` through
+`shk submit --hold` with a token, from a workstation over the control master
+and with the released 0.13.0: 1 CPU, 1 GB, `--time 12m`, and a script that
+printed its own job record and slept 8 minutes.
+
+- The will-run test before it, `shk submit --preflight` of the same request
+  without the hold, returned 0 and named `normal`, the member of the higher
+  tier:
+  `sbatch: Job N to start at 2026-11-28T08:03:53 a using 1 processors on nodes sh02-02n43 in partition normal`,
+  3 hours 32 minutes after the test.
+- The real `sbatch` accepted the list: `shk submit` replied `submitted` with
+  the job id, exit 0. Its argv carried `--partition=normal,owners`,
+  `--requeue --open-mode=append` (the default of a set with `owners`),
+  `--dependency=singleton`, `--comment=<token>` and `--hold`.
+- While the job was pending, held and after `shk release`, `squeue` and
+  `scontrol show job` printed the list, `normal,owners`, which is the typed
+  order and the order of the tiers at once, and the job record showed
+  `Requeue=1`. After the release `sacct` printed the list too:
+  `N|N|sherlock|<dbindex>|PENDING|normal,owners|0|0||2026-11-28T12:33:21|Unknown|Unknown|0|0:0|None assigned|<uid>||<name>`,
+  with AllocCPUS 0 and Start `Unknown` before a start. While the job was held,
+  the windowed read by name returned no accounting row, as for the held jobs
+  under [accounting](#accounting). `shk status --task` reported `live`,
+  `current.partition` `normal,owners` and `ran_on` `[]`.
+- The job started 2 minutes 47 seconds after the release, in `normal`, on
+  another node than the estimate had named and more than three hours before
+  the estimated time: the estimate is not a prediction.
+- Once the job ran, all three printed the run partition alone: `squeue` and
+  `sacct` `RUNNING` with `normal`, and `scontrol show job` `Partition=normal`,
+  from inside the job too, where `SLURM_JOB_PARTITION` was `normal`.
+  `shk status` reported `current.partition` `normal` and, with `--task`,
+  `ran_on` `["normal"]`; `--job-id` gave the same partition without `ran_on`.
+- The job ended `COMPLETED` with exit code `0:0` after 497 s, and its finished
+  rows in `squeue` and `sacct` kept `normal`. One
+  `shk wait --timeout 30m --interval 2m` returned `settled` at its fourth
+  read, and `shk status` then reported `done`, no anomaly and a final cost of
+  497 CPU seconds.
+
+Not observed: a job of a set that starts in `owners`, the one member that
+requeues (this job started in `normal`, so nothing here exercises a
+preemption, a requeue onto another member or `shk requeue --self` in a set); a
+real submission of a set with GPUs; an array submitted to a set; and a set job
+cancelled while pending.
 
 ## Job updates in place
 
@@ -574,18 +666,21 @@ the `env`-prefixed `sbatch` of the CPU thread budget
 Also not observed live, and resting on the Slurm source below and on offline
 tests:
 
-- a real `sbatch` with a partition list, and the usability of each member;
+- the usability of each member of a partition list in a real submission: the
+  one live job of a set,
+  [a job submitted to a partition set](#a-job-submitted-to-a-partition-set),
+  started in its first member;
 - what `squeue` and `sacct` print as the partition of a multi-partition job
-  while pending, running, finished, requeued and cancelled while pending,
-  their row order for an array whose tasks run in different partitions and
-  for the attempts of a requeued job, and AllocCPUS 0 before a start;
+  when it is requeued or cancelled while pending, and their row order for an
+  array whose tasks run in different partitions and for the attempts of a
+  requeued job (pending, running and finished are observed for that one job);
 - the estimate line with a cluster clause;
 - an accepted `--test-only` without an estimate;
 - `shk resources --summary` on live node records, and the `CLASS:` feature
   prefix;
 - GPU types and MIG types in the `Gres` and `CfgTRES` of a live GPU node;
-- a real `sbatch` with a partition list that includes `owners`, and an
-  attempt of such a job requeued onto another member;
+- a job of a set with `owners` that starts in `owners`, a real submission of a
+  set with GPUs, and an attempt of a set job requeued onto another member;
 - a natural preemption and the accounting state of its attempt (`PREEMPTED`
   by the source), and a node-failure requeue (`NODE_FAIL` by the source); the
   live `REQUEUED` attempts under
@@ -602,8 +697,10 @@ PreemptMode, GraceTime and MaxTime of five partitions.
 Sherlock's `EnforcePartLimits` and `AccountingStorageEnforce` values, its
 job_submit plugin, its partition priority tiers and its associations are not
 determinable from the source. The will-run test of a partition list is
-therefore an attended, read-only check, and
-[partition tiers and preemption](#partition-tiers-and-preemption) records two:
+therefore an attended, read-only check;
+[partition tiers and preemption](#partition-tiers-and-preemption) records two
+and [a job submitted to a partition set](#a-job-submitted-to-a-partition-set)
+a third:
 
 ```sh
 shk submit --task multi-partition-probe --script job.sh --partition gpu,bioe,stat --cpus 1 --mem 2G --time 20m --gpus 1 --preflight
@@ -620,9 +717,12 @@ submission
 ([`src/slurmctld/job_mgr.c`, lines 4298-4306](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L4298)
 and
 [lines 4389-4391](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L4389)),
-so both stay unverified-live after this check. A real submission that Slurm
-rejects is exit 5 (outcome unknown) in `shk submit`, as for any `sbatch`
-error.
+so the check proves neither. One real submission of `normal,owners` was
+accepted and ran in `normal`
+([a job submitted to a partition set](#a-job-submitted-to-a-partition-set));
+that every member of a list is usable stays unverified live. A real submission
+that Slurm rejects is exit 5 (outcome unknown) in `shk submit`, as for any
+`sbatch` error.
 
 `shk update` is observed live only as recorded under
 [job updates in place](#job-updates-in-place). Not observed: a partition move
@@ -756,8 +856,12 @@ the lines recorded under [Submission](#submission) and
 ### Jobs submitted to several partitions
 
 `shk submit --partition P,P...` and the partition rules of `shk status`
-depend on these. Confirmed in the source at the same tag, or inferred from it
-where a statement says so, and not observed live:
+depend on these. Observed live is only what
+[a job submitted to a partition set](#a-job-submitted-to-a-partition-set)
+records for one CPU job on `normal,owners`: the list while pending and the run
+partition once started, in `squeue`, `scontrol` and `sacct`. The rest is
+confirmed in the source at the same tag, or inferred from it where a statement
+says so:
 
 - `sbatch` documents a comma-separated partition list: the job starts in the
   partition offering the earliest initiation

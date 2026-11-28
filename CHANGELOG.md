@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Live observations of 0.13.0 on Sherlock, written into the guidance. No
+command, option, reply key, exit code, remote program or `sbatch` argv
+changes. The Sherlock skill and three guides change; no rules file does.
+
+- A real submission of a partition set is observed: one CPU-only job on
+  `normal,owners` was accepted, showed the list in `squeue`, `scontrol` and
+  `sacct` while pending and `normal` once it ran, and `shk status --task`
+  reported `ran_on` `["normal"]`. The skill's Submit and Status items, the CLI
+  reference and the throughput guide say so where they said "not observed
+  live". A job of a set that starts in `owners`, a real submission of a set
+  with GPUs, an array on a set and the requeued and cancelled cases stay
+  unobserved.
+- On a node that ran two jobs of the user, an `ssh` session from a login node
+  joined the job that had started later. The skill's "Inspecting a running
+  job" states this as observed once, in place of "not observed".
+- `dev` takes no node request: Sherlock ignores `-w` there with a warning, and
+  the run failed without running its script. The skill's "Short work" says
+  never to ask for a node on `dev`.
+- `docs/validation/observed-slurm.md` records the three observations under
+  "A job submitted to a partition set", "The dev partition" and "A node with a
+  running job".
+
 ## 0.13.0
 
 This release lets `owners` share a `--partition` set with other partitions
