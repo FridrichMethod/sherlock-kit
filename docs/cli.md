@@ -345,8 +345,11 @@ set with a `requeue=yes` member is submitted requeueable and stays so on every
 member, `shk requeue --self` included.
 
 What Slurm does with a partition list, and what `squeue` and `sacct` print for
-one, is source-confirmed and
-[not observed live](validation/observed-slurm.md#not-observed-live); whether
+one, is source-confirmed and observed live for one CPU job on `normal,owners`:
+the list while pending, `normal` once it ran
+([a job submitted to a partition set](validation/observed-slurm.md#a-job-submitted-to-a-partition-set));
+the rest is
+[not observed live](validation/observed-slurm.md#not-observed-live). Whether
 Sherlock accepts a list depends on site settings that the source does not
 determine, and association or QOS limits of any member can reject it:
 Sherlock refused one list for one member's policy (the `normal,bigmem` move in

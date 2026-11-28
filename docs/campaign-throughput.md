@@ -159,8 +159,10 @@ chooses a request, lowers a floor or ranks GPU models:
   `--name`, `--job-id`) there is no `ran_on`: `current.partition` is the first
   row's text, which for an array whose tasks started on different members names
   only one of them or the pending list. The per-row partition of
-  `status --details`, or `--task`, tells where each ran. Sherlock's acceptance of
-  a list in a real submission is not observed live.
+  `status --details`, or `--task`, tells where each ran. Sherlock accepted one
+  real CPU-only submission of `normal,owners`, which ran in `normal`
+  ([observed](validation/observed-slurm.md#a-job-submitted-to-a-partition-set));
+  a real submission of a set with GPUs is not observed live.
 - The preflight estimate. `shk submit --preflight` adds `estimate` beside the raw
   `preflight` reply: a `parsed`, `absent` or `unparsed` status, Slurm's start
   time, nodes and partition, the line it was read from and `observed_at`. It is
