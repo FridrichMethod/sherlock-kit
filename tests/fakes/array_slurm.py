@@ -245,25 +245,12 @@ def cancel_element(found, uid):
         )
 
 
-def cancel_unsplit(state, job, array, indices):
-    """Clear the bits; the form of the success line is that of the version."""
+def cancel_unsplit(job, array, indices):
+    """Clear the bits; the id of the success line."""
     array["unsplit"] = [index for index in array["unsplit"] if index not in indices]
-    if array["unsplit"]:
-        return f"{job}_[{ranges(indices)}]"
-    array["state"] = "CANCELLED"
-    if " 25.05" not in state["version"] or len(indices) > 1:
-        return f"{job}_[{ranges(indices)}]"
-    # 25.05 turns the last unsplit index into an element that keeps the id of the array.
-    array["gone"] = True
-    array["elements"][str(indices[0])] = {
-        "job_id": job,
-        "state": "CANCELLED",
-        "base": "CANCELLED",
-        "restarts": 0,
-        "nodes": "",
-        "rows": [],
-    }
-    return f"{job}_{indices[0]}"
+    if not array["unsplit"]:
+        array["state"] = "CANCELLED"
+    return f"{job}_[{ranges(indices)}]"
 
 
 def kill(state, uid, name, job, indices):
@@ -284,7 +271,7 @@ def kill(state, uid, name, job, indices):
             cancel_element(found, uid)
             done.append(f"{job}_{index}")
     if unsplit:
-        done.insert(0, cancel_unsplit(state, job, array, unsplit))
+        done.insert(0, cancel_unsplit(job, array, unsplit))
     if missing:
         declined = {f"{job}_[{ranges(missing)}]": "Invalid job id specified", **declined}
     lines = [f"scancel: error: Kill job error on job id {i}: {why}" for i, why in declined.items()]
@@ -327,7 +314,7 @@ def record(job_id, job, array, task, state_, restarts, nodes, overrides):
         "NumNodes": "1",
         "ReqTRES": "cpu=1,mem=2G,node=1,billing=1",
         "Command": "/home/demo/job.sh",
-        "SubmitLine": f"sbatch --array=0-9 --comment={token} job.sh",
+        "SubmitLine": overrides.get("submit", f"sbatch --array=0-9 --comment={token} job.sh"),
         "WorkDir": overrides.get("workdir", "/home/demo"),
         "Comment": token or None,
         "StdOut": "/home/demo/slurm.out",

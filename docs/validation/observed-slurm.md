@@ -1266,7 +1266,7 @@ slurmdbd, three nodes) also showed; none of it was observed on Sherlock.
   Per record it compares the job name exactly, the base state
   (`job_state & JOB_STATE_BASE`) and the user id, after an answer for a record
   that has finished
-  ([`src/slurmctld/job_mgr.c`, lines 4650-4667 and 4766-4786](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L4650)).
+  ([`src/slurmctld/job_mgr.c`, lines 4650-4678 and 4766-4786](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L4650)).
   It has no filter for the Comment or for Restarts. In the lab, 3557 requests
   against arrays whose elements were starting killed no element that had
   started and none outside the request.
@@ -1327,9 +1327,10 @@ slurmdbd, three nodes) also showed; none of it was observed on Sherlock.
 - `scontrol requeue N` accepts an emptied array record. Seen in the lab: it ran
   the job script once more, without a task id.
 - The functions of this path are the same in 25.05.2, 25.05.9, 25.11.0, 25.11.4,
-  25.11.8 and 25.11.9, apart from an AdminComment argument. 25.05 turns the last
-  index of an array record into an element with its own record first, so its
-  line reads `Terminating job N_k`. A controller accepts the protocol of its own
+  25.11.8 and 25.11.9, apart from an AdminComment argument. When a split (a start or a hold) leaves
+  one index in an array record, 25.05 turns that record into the element `N_k`
+  with `JobId=N` at once, so its line reads `Terminating job N_k`; 25.11 does so
+  only when that index starts. A controller accepts the protocol of its own
   series and of three older ones
   ([`src/common/slurm_protocol_pack.c`, lines 214-222](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/common/slurm_protocol_pack.c#L214)),
   so a 25.11 client is answered only by 25.11 or newer.

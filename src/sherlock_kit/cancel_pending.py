@@ -44,6 +44,7 @@ OWNER = re.compile(r"[^()]*\(([0-9]+)\)")
 ACCEPTED = re.compile(r"scancel: Terminating job (\S+)")
 DECLINED = re.compile(r"scancel: error: Kill job error on job id ([0-9]+\S*): (.*)")
 ROW = ("JobID", "Cluster", "State", "Restarts", "Submit", "Start", "End", "NodeList", "UID")
+ATTEMPT = ("state", "restarts", "submitted_at", "started_at", "ended_at", "nodes")
 # States that are no evidence of a start by themselves.
 UNSTARTED = {"PENDING", "CANCELLED", "DEADLINE"}
 HISTORIES = ("requeued", "started", "unknown", "never_started")  # the earlier one outweighs
@@ -89,18 +90,18 @@ class Read:
 class Seen:
     """What one read says about one index."""
 
-    raw_job_id: str | None
+    job_id_raw: str | None
     state: str | None
     restarts: int | None
     identity: str | None  # None without a controller record
     history: str
-    attempts: list[dict[str, str]]
+    attempts: list[dict[str, Any]]
     held: int  # controller records that hold the index
 
     def document(self) -> dict[str, Any]:
         """The public part."""
         return {
-            "raw_job_id": self.raw_job_id,
+            "job_id_raw": self.job_id_raw,
             "state": self.state,
             "restarts": self.restarts,
             "identity": self.identity,
@@ -184,7 +185,8 @@ def _requested(text: str) -> list[int]:
     if INDICES.fullmatch(text):
         for part in text.split(","):
             first, _, last = part.partition("-")
-            found.update(range(int(first), int(last or first) + 1) or (-1,))
+            span = range(int(first), int(last or first) + 1)
+            found.update(span if 0 < len(span) <= spec.ARRAY_MAX_TASKS else (-1,))
     if not found or -1 in found or len(found) > spec.ARRAY_MAX_TASKS:
         raise ShkError(
             EXIT_LOCAL,
@@ -202,8 +204,8 @@ def _record(line: str, name: str, token: str, uid: int) -> tuple[str | None, Rec
     """(ArrayJobId, record) of one scontrol show job --oneliner line.
 
     The leading fields are read up to the first JobName, the others only between the expected
-    JobName and Command, and Comment only where it occurs once: free text (Command, SubmitLine,
-    WorkDir, Comment, paths) cannot stand for a field.
+    JobName and Command, and Comment only behind WorkDir and where it occurs once there: free
+    text (Command, SubmitLine, WorkDir, Comment, paths) cannot stand for a field.
     """
     lead = line.partition(" JobName=")[0]
     ids = details.fields(lead)
@@ -215,7 +217,7 @@ def _record(line: str, name: str, token: str, uid: int) -> tuple[str | None, Rec
         owner = OWNER.fullmatch(head.get("UserId", ""))
         if owner is None or int(owner[1]) != uid:
             identity = "uid"
-        elif re.findall(r" Comment=(\S*)", rest) != [token]:
+        elif re.findall(r" Comment=(\S*)", rest.partition(" WorkDir=")[2]) != [token]:
             identity = "token"
         else:
             identity = "verified"
@@ -281,6 +283,9 @@ def _accounting(
             continue
         row = dict(zip(ROW, values, strict=True))
         if int(row["UID"]) != uid:
+            continue
+        if not row["Restarts"].isdecimal() and row["Restarts"] not in details.MISSING:
+            complete = False
             continue
         clusters.add(row["Cluster"])
         element = re.fullmatch(rf"{job}_([0-9]+)", row["JobID"])
@@ -360,21 +365,14 @@ def _see(index: int, read: Read) -> Seen:
     if not holders and rows:
         state = rows[-1]["State"].partition(" ")[0]
     return Seen(
-        raw_job_id=record.job_id if record else None,
+        job_id_raw=record.job_id if record else None,
         state=state,
         restarts=record.restarts if record else None,
         identity=record.identity if record else None,
         history=_history(record, rows, read.accounted),
         attempts=[
-            {
-                "state": row["State"],
-                "restarts": row["Restarts"],
-                "submitted_at": row["Submit"],
-                "started_at": row["Start"],
-                "ended_at": row["End"],
-                "nodes": row["NodeList"],
-            }
-            for row in rows
+            {key: attempt[key] for key in ATTEMPT}
+            for attempt in (details.normalized(row, "") for row in rows)
         ],
         held=len(holders),
     )
@@ -383,7 +381,7 @@ def _see(index: int, read: Read) -> Seen:
 # ---------------------------------------------------------------- plan, dispatch, settle
 
 
-def _guard(read: Read, job: str, site: sites.Site) -> None:
+def _guard(read: Read, site: sites.Site) -> None:
     """Refuse (exit 3, nothing dispatched) where Slurm cannot be held to exactly these elements."""
     match = VERSION.fullmatch(read.version)
     series = (int(match[1]), int(match[2])) if match else (0, 0)
@@ -395,14 +393,9 @@ def _guard(read: Read, job: str, site: sites.Site) -> None:
             "state was checked for Slurm 25.05 (from 25.05.2) and 25.11 only",
             hint="nothing ran",
         )
-    if not read.records:
-        raise ShkError(
-            EXIT_REFUSED,
-            "no_controller_record",
-            f"the controller holds no record of array {job}, so nothing of it is pending",
-            hint=f"{sites.command(site)} status --job-id {job} --details shows what accounting has",
-        )
-    if read.clusters != {site.cluster} and _verified(read):
+    if not _verified(read):
+        return  # no element can match
+    if read.clusters != {site.cluster}:
         shown = ", ".join(sorted(read.clusters)) or "no row of the array"
         raise ShkError(
             EXIT_REFUSED,
@@ -485,12 +478,13 @@ def _replies(reply: Reply, job: str, sent: set[int]) -> Replies:
 
 def _settle(index: int, after: Seen, read: Read, replies: Replies) -> tuple[str, str | None]:
     """(result, detail) of a sent index, from the second read and what scancel said of it."""
-    from sherlock_kit.slurm import TERMINAL
+    from sherlock_kit.slurm import RUNNING, TERMINAL
 
     if after.held > 1:
         return "unknown", "conflicting_records"
-    if after.held and after.identity != "verified":
-        return "identity_mismatch", after.identity
+    if after.held and after.identity != "verified":  # changed since the first read
+        left = replies.lost is None and index in replies.declined
+        return ("identity_mismatch", after.identity) if left else ("unknown", "identity_mismatch")
     if after.state == "CANCELLED":
         return "cancelled", None
     if after.state in TERMINAL:
@@ -507,7 +501,7 @@ def _settle(index: int, after: Seen, read: Read, replies: Replies) -> tuple[str,
         return "unknown", "still_pending"
     if index in replies.own_record:
         return "unknown", "not_yet_terminal"
-    return "started", None
+    return ("started", None) if after.state in RUNNING else ("unknown", "not_pending")
 
 
 def _outcome(index: int, before: Seen, read: Read | None, replies: Replies) -> dict[str, Any]:
@@ -554,7 +548,7 @@ def cancel_pending(args: argparse.Namespace, ctx: Context) -> Outcome:
     token = control._expected_token(args) or ""
     indices = _requested(args.indices)
     read = _read(ctx, job, name, token)
-    _guard(read, job, ctx.site)
+    _guard(read, ctx.site)
     seen = {index: _see(index, read) for index in indices}
     plans = {index: _plan(index, seen[index], read, args.never_started) for index in indices}
     sent = {index for index, (plan, _reason) in plans.items() if plan == "match"}
@@ -593,13 +587,14 @@ def cancel_pending(args: argparse.Namespace, ctx: Context) -> Outcome:
             )
     if not _verified(read):
         fields = ", ".join(sorted({record.identity for record in read.records}))
-        failure = {
-            "ok": False,
-            "error": "identity_mismatch",
-            "message": f"no record of array {job} has the expected name, owner and token "
-            f"(first difference: {fields})",
-            "hint": "nothing ran",
-        }
+        error = "identity_mismatch" if fields else "no_controller_record"
+        message = (
+            f"no record of array {job} has the expected name, owner and token "
+            f"(first difference: {fields})"
+            if fields
+            else f"the controller holds no record of array {job}, so nothing of it is pending"
+        )
+        failure = {"ok": False, "error": error, "message": message, "hint": "nothing ran"}
         return Outcome({**failure, **report, **tail, "elements": elements}, EXIT_REFUSED)
     if args.dry_run:
         return Outcome({"action": "dry_run", **report, **tail, "elements": elements})

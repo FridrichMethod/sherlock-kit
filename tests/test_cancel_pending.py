@@ -7,6 +7,7 @@ cases run under dash, under bash as sh, over the fake ssh and as Marlowe. Values
 import io
 import json
 import os
+import pwd
 import shlex
 import shutil
 import sys
@@ -134,12 +135,12 @@ class Core:
                 20: ("unconfirmed", "no_record", None, "unknown"),
             },
         )
-        shared = {self.element(report, index)["before"]["raw_job_id"] for index in (6, 7)}
+        shared = {self.element(report, index)["before"]["job_id_raw"] for index in (6, 7)}
         self.assertEqual(shared, {"50"})  # two indices of the one shared record
         self.assertEqual(
             self.element(report, 1)["before"],
             {
-                "raw_job_id": "1001",
+                "job_id_raw": "1001",
                 "state": "PENDING",
                 "restarts": 1,
                 "identity": "verified",
@@ -147,26 +148,40 @@ class Core:
                 "attempts": [
                     {
                         "state": "PREEMPTED",
-                        "restarts": "0",
-                        "submitted_at": "2026-10-10T05:00:00",
-                        "started_at": "2026-10-10T06:00:00",
-                        "ended_at": "2026-10-10T07:00:00",
+                        "restarts": 0,
+                        "submitted_at": "2026-10-10T05:00:00Z",
+                        "started_at": "2026-10-10T06:00:00Z",
+                        "ended_at": "2026-10-10T07:00:00Z",
                         "nodes": NODE,
                     },
                     {
                         "state": "PENDING",
-                        "restarts": "1",
-                        "submitted_at": "2026-10-10T07:00:01",
-                        "started_at": "Unknown",
-                        "ended_at": "Unknown",
-                        "nodes": "None assigned",
+                        "restarts": 1,
+                        "submitted_at": "2026-10-10T07:00:01Z",
+                        "started_at": None,
+                        "ended_at": None,
+                        "nodes": None,
                     },
                 ],
             },
         )
         self.assertEqual(set(report["elements"][0]), {"index", "plan", "reason", "before"})
         self.assertEqual(self.dispatched(), [])
-        self.assertEqual(report["cluster"], self.cluster)
+        expected = {
+            "job_id": "50",
+            "name": NAME,
+            "submission_token": TOKEN,
+            "requested": "0-7,20",
+            "never_started": False,
+            "user": pwd.getpwuid(UID).pw_name,
+            "uid": UID,
+            "host": os.uname().nodename,
+            "cluster": self.cluster,
+            "slurm_client": self.version,
+            "executor": self.executor,
+            "next_check_after": NEXT,
+        }
+        self.assertEqual({key: report[key] for key in expected}, expected)
         # With --never-started everything that started, was requeued or is unknown is skipped.
         code, report = self.cancel("0-7,20", "--dry-run", "--never-started")
         self.assertEqual(
@@ -190,6 +205,7 @@ class Core:
         code, report = self.cancel("0-6,20", "--never-started")
         self.assertEqual((code, report["action"]), (0, "dispatched"), report)
         self.assertEqual(self.dispatched(), [self.request("4-6")])
+        self.assertEqual(report["dispatched"], "4-6")
         self.assertEqual(
             {e["index"]: (e["result"], e["detail"], e["history"]) for e in report["elements"]},
             {
@@ -305,9 +321,12 @@ class Core:
         )
         self.array()
         self.assertEqual(self.cancel("3")[1]["results"], {"cancelled": "3"})
+        site = self.record().slurm
+        conf = site.conf if site else "/etc/slurm/slurm.conf"
         for call in self.arrays.calls():
             with self.subTest(tool=call["tool"], argv=call["argv"]):
                 self.assertEqual(call["steering"], [])
+                self.assertEqual(call["env"]["SLURM_CONF"], conf)
         read = next(call["env"] for call in self.arrays.calls("scontrol"))
         self.assertEqual(
             {key: read[key] for key in ("TZ", "LC_ALL", "SLURM_TIME_FORMAT", "SLURM_BITSTR_LEN")},
@@ -342,7 +361,7 @@ class Cases(Core):
         self.assertEqual(
             self.element(report, 3)["after"],
             {
-                "raw_job_id": None,
+                "job_id_raw": None,
                 "state": None,
                 "restarts": None,
                 "identity": None,
@@ -360,6 +379,12 @@ class Cases(Core):
             (code, report["results"]), (0, {"cancelled": "501,997,999", "unknown": "502,998"})
         )
         self.assertEqual(self.dispatched(), [self.request("501,997,999")])
+
+    def test_the_reply_to_the_longest_list_is_read_whole(self):
+        chosen = range(0, 2000, 2)  # 1000 indices, none adjacent
+        self.array(chosen)
+        code, report = self.cancel(cancel_pending.compact(chosen), "--never-started")
+        self.assertEqual((code, list(report["results"])), (0, ["cancelled"]))
 
     def test_a_start_and_requeue_after_the_first_read_is_cancelled_but_not_never_started(self):
         self.array()
@@ -449,9 +474,18 @@ class Cases(Core):
         self.assertEqual(len(self.arrays.unsplit("50")), 10)
 
     def test_free_text_never_stands_for_the_token_or_a_field(self):
-        self.array(token="tok-2", shown={"workdir": f"/home/demo/a Comment={TOKEN}"})
-        code, report = self.cancel("3")  # two candidates for the Comment: unverified
-        self.assertEqual((code, report["error"]), (3, "identity_mismatch"), report)
+        cases = (
+            ("tok-2", {"workdir": f"/home/demo/a Comment={TOKEN}"}),  # two candidates
+            ("", {"submit": f"sbatch --array=0-9 job.sh Comment={TOKEN}"}),  # no Comment at all
+            ("tok-2", {"submit": f"sbatch --array=0-9 job.sh Comment={TOKEN}"}),
+        )
+        for token, shown in cases:
+            with self.subTest(token=token, shown=shown):
+                self.array(token=token, shown=shown)
+                code, report = self.cancel("3")
+                self.assertEqual((code, report["error"]), (3, "identity_mismatch"), report)
+        self.array(shown={"submit": "sbatch --array=0-9 job.sh Comment=phase2"})
+        self.assertEqual(self.cancel("3", "--dry-run")[1]["plan"], {"match": "3"})
         self.array(shown={"workdir": "/home/demo/a JobState=PENDING Restarts=7 UserId=x(1)"})
         self.arrays.do("50", ("start", 4))
         code, report = self.cancel("3-4", "--never-started")
@@ -507,23 +541,125 @@ class Cases(Core):
         self.assertEqual((code, report["results"]), (0, {"cancelled": "3-4"}))
         self.assertEqual(self.element(report, 3)["history"], "unknown")
 
-    def test_a_start_that_only_accounting_remembers_counts(self):
-        # After a controller crash the record can say PENDING with Restarts=0 again.
+    def test_a_start_that_only_one_source_shows_counts(self):
         self.array()
+        self.arrays.do(
+            "50",
+            # After a controller crash the record can say PENDING with Restarts=0 again.
+            ("split", 3),
+            ("set", 3, {"rows": [self.row("50_3", State="RUNNING")]}),
+            ("split", 4),
+            ("set", 4, {"rows": [self.row("50_4", State="CANCELLED by 1", Restarts="1")]}),
+            ("split", 5),
+            ("set", 5, {"rows": [self.row("50_5", State="CANCELLED by 1", NodeList=NODE)]}),
+            # slurmdbd is behind: only the record tells that the element ran.
+            ("start", 7),
+            ("finish", 7, "CANCELLED"),
+            ("set", 7, {"rows": []}),
+        )
+        code, report = self.cancel("3-7", "--never-started")
+        self.assertEqual(
+            (code, report["results"]), (0, {"skipped": "3-5", "cancelled": "6", "ended": "7"})
+        )
+        self.assertEqual(
+            [self.element(report, index)["history"] for index in (3, 4, 5, 6, 7)],
+            ["started", "requeued", "started", "never_started", "started"],
+        )
+
+    def test_a_held_requeue_is_not_dispatched(self):
+        # Their base state is PENDING: the controller would cancel them.
+        self.array()
+        for index, state in ((3, "REQUEUE_HOLD"), (4, "SPECIAL_EXIT")):
+            self.arrays.do("50", ("split", index), ("set", index, {"state": state, "restarts": 1}))
+        code, report = self.cancel("3-5")
+        self.assertEqual((code, report["results"]), (0, {"skipped": "3-4", "cancelled": "5"}))
+        self.assertEqual(self.settled(report, 3)[:2], ("skipped", "not_pending"))
+        self.assertEqual(self.dispatched(), [self.request("5")])
+        # In such a state after the request it did not start to run, and may start again.
+        self.arrays.set(reply="lost")
+        self.arrays.between(
+            "50", ("split", 6), ("set", 6, {"state": "SPECIAL_EXIT", "base": "FAILED"})
+        )
+        code, report = self.cancel("6")
+        self.assertEqual((code, self.settled(report, 6)[:2]), (5, ("unknown", "not_pending")))
+
+    def test_an_identity_that_changes_after_the_first_read(self):
+        # The controller has no filter for the Comment: it cancels 3 all the same.
+        self.array()
+        self.arrays.between("50", ("split", 3), ("set", 3, {"shown": {"token": "other"}}))
+        code, report = self.cancel("3-4")
+        self.assertEqual((code, report["results"]), (5, {"unknown": "3", "cancelled": "4"}))
+        self.assertEqual(
+            self.settled(report, 3)[:3], ("unknown", "identity_mismatch", "terminating_own_record")
+        )
+        # It declines an element whose state changed too, so that one was left alone.
+        self.arrays.between("50", ("start", 5), ("set", 5, {"shown": {"name": "other"}}))
+        code, report = self.cancel("5")
+        self.assertEqual((code, report["results"]), (0, {"identity_mismatch": "5"}), report)
+        self.assertEqual(self.element(report, 5)["detail"], "name")
+
+    def test_the_history_is_the_worse_of_the_two_reads(self):
+        self.array()
+        self.arrays.do("50", ("split", 5), ("set", 5, {"rows": ["50_5\x1fnot a row"]}))
+        self.arrays.between("50", ("set", 5, {"rows": [self.row("50_5")]}))
+        code, report = self.cancel("5")  # only the first read is incomplete
+        self.assertEqual((code, report["results"]), (0, {"cancelled": "5"}), report)
+        found = self.element(report, 5)
+        self.assertEqual(
+            (found["after"]["history"], found["history"]), ("never_started", "unknown")
+        )
+        self.assertFalse(report["accounting_complete"])
         self.arrays.do(
             "50",
             ("split", 3),
             ("set", 3, {"rows": [self.row("50_3", State="RUNNING", NodeList=NODE)]}),
             ("split", 4),
-            ("set", 4, {"rows": [self.row("50_4", State="CANCELLED by 1", Restarts="1")]}),
-            ("split", 5),
-            ("set", 5, {"rows": [self.row("50_5", State="CANCELLED by 1", NodeList=NODE)]}),
+            ("set", 4, {"rows": [self.row("50_4", Restarts="1")]}),
         )
-        code, report = self.cancel("3-6", "--never-started")
-        self.assertEqual((code, report["results"]), (0, {"skipped": "3-5", "cancelled": "6"}))
+        self.arrays.set(fail={"sacct": {"from": 3, "rc": 1}})  # only the second read has no row
+        code, report = self.cancel("3-4")
+        self.assertEqual((code, report["results"]), (0, {"cancelled": "3-4"}), report)
         self.assertEqual(
-            [self.element(report, index)["history"] for index in (3, 4, 5, 6)],
-            ["started", "requeued", "started", "never_started"],
+            [self.element(report, index)["history"] for index in (3, 4)], ["started", "requeued"]
+        )
+
+    def test_an_element_that_the_controller_dropped_rests_on_accounting(self):
+        self.array()
+        again = ("start", 4), ("preempt", 4), ("start", 4), ("finish", 4), ("purge", 4)
+        self.arrays.do("50", ("split", 3), *again)
+        self.assertEqual(self.cancel("3")[1]["results"], {"cancelled": "3"})
+        self.arrays.do("50", ("purge", 3))
+        code, report = self.cancel("3-4")
+        self.assertEqual((code, report["results"]), (0, {"ended": "3-4"}), report)
+        self.assertEqual(
+            [self.element(report, index)["before"]["state"] for index in (3, 4)],
+            ["CANCELLED", "COMPLETED"],  # the last row of 4 counts, not its PREEMPTED one
+        )
+
+    def test_an_array_that_the_controller_dropped_is_refused_with_its_accounting(self):
+        self.array([3, 4])
+        self.arrays.do("50", ("split", 4))
+        self.assertEqual(self.cancel("3-4")[1]["results"], {"cancelled": "3-4"})
+        self.arrays.do("50", ("purge", 4), ("purge_record",))
+        for argv in ((), ("--dry-run",)):
+            with self.subTest(argv=argv):
+                code, report = self.cancel("3-4", *argv)
+                self.assertEqual((code, report["error"]), (3, "no_controller_record"), report)
+                self.assertEqual(report["plan"], {"unconfirmed": "3", "skip": "4"})
+                self.assertTrue(report["accounting_complete"])
+                self.assertEqual(self.element(report, 3)["before"]["attempts"], [])
+                state = [row["state"] for row in self.element(report, 4)["before"]["attempts"]]
+                self.assertEqual(state, [f"CANCELLED by {UID}"])
+        self.assertEqual(len(self.dispatched()), 1)
+
+    def test_a_success_line_that_accounting_contradicts_confirms_nothing(self):
+        # After a controller crash the list can hold an index that accounting shows running.
+        self.array()
+        self.arrays.set(extra_rows=[self.row("50_3", State="RUNNING", NodeList=NODE)])
+        code, report = self.cancel("3-4")
+        self.assertEqual((code, report["results"]), (5, {"unknown": "3", "cancelled": "4"}))
+        self.assertEqual(
+            self.settled(report, 3), ("unknown", "vanished", "terminating_array_record", "started")
         )
 
     def row(self, job, **changes):
@@ -580,7 +716,6 @@ class Cases(Core):
             ("cluster_unverified", {"cluster": "elsewhere"}, {}),
             ("cluster_unverified", {"fail": {"sacct": {"rc": 1}}}, {}),
             ("cluster_unverified", {"fail": {"sacct": {"rc": 0}}}, {}),
-            ("no_controller_record", {}, {"job": "40"}),
             ("not_an_array", {"plain": {"90": plain}}, {"job": "90"}),
         )
         for error, change, given in cases:
@@ -638,7 +773,20 @@ class Cases(Core):
         self.assertEqual(self.settled(report, 3), ("pending", DENIED, DENIED, "never_started"))
 
     def test_offline_refusals_make_no_remote_call(self):
-        for indices in ("", "3-", "-3", "a", "3,", "5-3", "3:2", "0-1000", "0-9%2", "[3]", "3 4"):
+        for indices in (
+            "",
+            "3-",
+            "-3",
+            "a",
+            "3,",
+            "5-3",
+            "3:2",
+            "0-1000",
+            "1,5-3",
+            "0-9%2",
+            "[3]",
+            "3 4",
+        ):
             with self.subTest(indices=indices):
                 code, report = self.cancel(f"{indices}" if indices[:1] != "-" else f"={indices}")
                 self.assertEqual((code, report["error"]), (1, "spec_invalid"), report)
@@ -691,13 +839,15 @@ class OnMarlowe(Core, ArrayFlow):
         super().setUp()
         self.arrays.set(cluster=self.cluster, version=self.version)
 
-    def test_the_last_unsplit_index_becomes_an_element_of_its_own_in_25_05(self):
-        self.array([5], throttle=None)
-        self.arrays.set(version="slurm 25.05.2")
-        code, report = self.cancel("5", "--never-started")
-        self.assertEqual((code, report["results"]), (0, {"cancelled": "5"}), report)
+    def test_the_last_index_left_by_a_split_keeps_the_array_id_in_25_05(self):
+        self.array([8, 9], throttle=None)
+        self.arrays.do(
+            "50", ("start", 8), ("split", 9), ("set", 9, {"job_id": "50"}), ("purge_record",)
+        )
+        code, report = self.cancel("8-9", "--never-started")
+        self.assertEqual((code, report["results"]), (0, {"started": "8", "cancelled": "9"}), report)
         self.assertEqual(
-            self.settled(report, 5), ("cancelled", None, "terminating_own_record", "never_started")
+            self.settled(report, 9), ("cancelled", None, "terminating_own_record", "never_started")
         )
 
     def test_the_reply_names_the_site(self):

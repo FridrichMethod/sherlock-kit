@@ -30,8 +30,8 @@ drives Stanford's Marlowe cluster the same way ([Marlowe](#marlowe)).
   `shk` keeps no local state, cache or ledger.
 - **Safe to retry.** A live task is never submitted twice, a finished one only
   with `--resubmit REASON`, and a mutation whose result cannot be proven is
-  reported as outcome unknown (exit 5) together with the `shk status` command
-  that settles it.
+  reported as outcome unknown (exit 5) together with the `shk` command to run
+  next.
 - **Never logs in.** `shk` rides the OpenSSH control masters you open yourself
   and never handles credentials.
 - **Verified transfers.** `pull` fetches only the files that the job's
@@ -222,7 +222,7 @@ and the exit codes:
 | 2 | usage error |
 | 3 | refused, and nothing was submitted, cancelled, released, requeued or updated |
 | 4 | SSH transport or master check unavailable |
-| 5 | outcome unknown after a dispatched mutation: run the `shk status` command in the reply's `next` |
+| 5 | outcome unknown after a dispatched mutation: run the `shk` command in the reply's `next` |
 | 6 | status ok, but the newest job of a requested name has an anomaly |
 
 ## For agents
