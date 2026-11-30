@@ -868,13 +868,16 @@ without it a requeued element that is `PENDING` is cancelled too.
 | `skip` | `running` (`COMPLETING` included), `ended`, `not_pending` (another held or requeued state), `identity_mismatch`, `history_started`, `history_requeued`, `history_unknown`, or `dependents` |
 | `unconfirmed` | `no_record` (neither the controller nor accounting has it: never part of the array, or cancelled while it shared the array's record), `unreadable_record` or `conflicting_records` |
 
-`dependents` is an element that another own pending job names in its
-dependency, such as `--after-ok 4711_12`; the reply's `dependents` lists those
-jobs. Cancelled out of the array's record, the element is gone for Slurm, which
-then lifts the dependency, `afterok` included, and releases the job. A
-dependency on the whole array is not affected that way: `afterok:N` can no
-longer be satisfied, and an `aftercorr` partner waits until the array ended and
-then fails.
+`dependents` is an element that another own pending job depends on: by naming
+it, such as `--after-ok 4711_12`, or as its `--after-corr 4711` partner, the
+element with the same index of the waiting array. The reply's `dependents` lists
+those jobs. Cancelled out of the array's record, the element is gone for Slurm,
+which then lifts the dependency, `afterok` included, and releases the job; of
+`aftercorr` partners it fails those that have their own record (by default at
+most 10 pending ones per array) and releases the others once the controller has
+dropped `N`. Cancel the waiting jobs first. A job of another user, or one that
+is submitted after the first read, is not seen. A dependency on the whole array
+is not listed: `afterok:N` can no longer be satisfied.
 
 Nothing is dispatched, and every element stays as it is, when the request is
 refused:
@@ -935,7 +938,8 @@ READ    = {"job_id_raw": ID | null, "state": STATE | null, "restarts": N | null,
 - `history` is the worse of the two reads. For an index cancelled out of the
   array's record, the line of `scancel` and a complete accounting read that
   shows no start stand for the second one.
-- `accounting_complete` covers both reads.
+- `accounting_complete` covers both reads, and is false when accounting shows no
+  row of the array at all.
 - A dry run has no `dispatched`, `results` or `slurm_messages`, and its elements
   end with `before`. `nothing_dispatched` has no `slurm_messages`. The exit 3
   replies that keep the elements have `error`, `message` and `hint` in place of
@@ -969,8 +973,8 @@ Reassign an index only when the reply that cancelled it shows all of:
 
 and a later `--dry-run`, at least 5 minutes after it and with
 `accounting_complete`, shows the index as `no_record` with empty `attempts`, or
-as `ended` with `before.state` `CANCELLED` and no attempt with a node. The
-controller does not save its state when it cancels: one that dies before its
+as `ended` with `before.state` `CANCELLED` and a `before.history` that is
+neither `started` nor `requeued`. The controller does not save its state when it cancels: one that dies before its
 next save, at most 300 s later, comes back with the index pending again, and it
 may even have run by the time of the later read. Such a crash can also forget a
 start that it had not saved, together with its accounting row, so
@@ -978,20 +982,23 @@ start that it had not saved, together with its accounting row, so
 would do harm, also check the marker that the job itself writes for each index.
 
 An index that is `unknown`, or `cancelled` with `history` `unknown`, is not free
-by that reply alone. One with a record of its own, or one that a later
-`--dry-run` shows as `match`, settles with the next reads: repeat the call if it
-is still pending. One that shared the array's record and is gone (`vanished`,
-`second_read_failed`, `still_pending` and gone later, or a reply lost with `shk`
-itself) leaves nothing more to read. Two reads stand in for the three conditions
-then: an earlier one, `before` in the reply or the kept dry run, with `state`
-`PENDING`, `identity` `verified` and `history` `never_started`; and the later
-`--dry-run` described above. With `reply` `terminating_array_record` they show
-that this request cancelled it. Without it they show that the index left the
-record without a start that accounting knows of, not who removed it: let the
-job's own marker decide as well.
+by that reply alone. One that a later `--dry-run` shows as `match` is still
+pending: repeat the call. One with a record of its own settles with the next
+read while the controller still holds that record, for MinJobAge after its end
+(300 s by default): read again at `next_check_after`, not only after the 5
+minutes. One that the controller no longer holds (it shared the array's record,
+or its own record was dropped) leaves nothing more to read there: `vanished`,
+`second_read_failed`, `still_pending` and gone later, `cancelled` with `history`
+`unknown`, or a reply lost with `shk` itself. Two reads stand in for the three
+conditions then: an earlier one, `before` in the reply or the kept dry run, with
+`state` `PENDING`, `identity` `verified` and `history` `never_started`; and the
+later `--dry-run` described above. With `reply` `terminating_array_record` they
+show that this request cancelled it before any start. Without it they show only
+that accounting knows of no start: let the job's own marker decide as well.
 
 A repeated call is harmless. It dispatches nothing for elements that are no
-longer pending, and shows an element that had its own record as `ended` and one
+longer pending, and shows an element that had its own record as `ended`, while
+the controller holds that record or accounting has a final row of it, and one
 that shared the array's record as `unknown` (`no_record`). Once the controller
 has dropped the whole array, the call is refused with `no_controller_record`
 and still lists the elements with their accounting.

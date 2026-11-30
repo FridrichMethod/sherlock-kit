@@ -188,6 +188,7 @@ class Core:
             (code, report["plan"]), (0, {"skip": "0-3", "match": "4-7", "unconfirmed": "20"})
         )
         self.assertEqual(self.element(report, 1)["reason"], "history_requeued")
+        self.assertIs(report["never_started"], True)
 
     def test_mixed_states_settle_element_by_element(self):
         self.array()
@@ -650,6 +651,13 @@ class Cases(Core):
                 self.assertEqual(self.element(report, 3)["before"]["attempts"], [])
                 state = [row["state"] for row in self.element(report, 4)["before"]["attempts"]]
                 self.assertEqual(state, [f"CANCELLED by {UID}"])
+        # Without accounting 4 reads like 3: only accounting_complete tells them apart.
+        for fail in ({"rc": 1}, {"rc": 0}):
+            self.arrays.set(fail={"sacct": fail})
+            report = self.cancel("3-4", "--dry-run")[1]
+            self.assertEqual(
+                (report["plan"], report["accounting_complete"]), ({"unconfirmed": "3-4"}, False)
+            )
         self.assertEqual(len(self.dispatched()), 1)
 
     def test_a_success_line_that_accounting_contradicts_confirms_nothing(self):
@@ -694,16 +702,22 @@ class Cases(Core):
         self.arrays.set(
             dependencies=[
                 ["80", "afterok:50_3(unfulfilled),afterany:50_4(unfulfilled)"],
-                ["81_[0-2]", "afterok:500_5(unfulfilled)?after:50_6+5(unfulfilled)"],
-                ["82", "afterok:50_*(unfulfilled),aftercorr:50_*(unfulfilled)"],
+                ["81_1", "after:500_5(unfulfilled)?after:50_6+5(unfulfilled)"],
+                ["82", "afterok:50_*(unfulfilled)"],
+                ["83_5", "afterany:50_*(unfulfilled),aftercorr:500_*(unfulfilled)"],
+                ["84_8", "aftercorr:500_*(unfulfilled),aftercorr:50_*(unfulfilled)"],
                 ["50_1", "(null)"],
             ]
         )
-        code, report = self.cancel("3-7", "--never-started")
-        self.assertEqual((code, report["results"]), (0, {"skipped": "3-4,6", "cancelled": "5,7"}))
-        self.assertEqual(report["dependents"], {"3": ["80"], "4": ["80"], "6": ["81_[0-2]"]})
+        code, report = self.cancel("3-9", "--never-started")
+        self.assertEqual(
+            (code, report["results"]), (0, {"skipped": "3-4,6,8", "cancelled": "5,7,9"})
+        )
+        self.assertEqual(
+            report["dependents"], {"3": ["80"], "4": ["80"], "6": ["81_1"], "8": ["84_8"]}
+        )
         self.assertEqual(self.settled(report, 3), ("skipped", "dependents", None, "never_started"))
-        self.assertEqual(self.dispatched(), [self.request("5,7")])
+        self.assertEqual(self.dispatched(), [self.request("5,7,9")])
 
     def test_what_slurm_cannot_be_held_to_is_refused_before_the_dispatch(self):
         plain = "JobId=90 JobName=x UserId=demo(1) JobState=PENDING Command=x"
@@ -723,8 +737,9 @@ class Cases(Core):
                 self.arrays = ArraySlurm(self.tmp)
                 self.array()
                 self.arrays.set(**change)
-                code, report = self.cancel("3", **given)
-                self.assertEqual((code, report["error"]), (3, error), report)
+                for argv in ((), ("--dry-run",)):
+                    code, report = self.cancel("3", *argv, **given)
+                    self.assertEqual((code, report["error"]), (3, error), report)
                 self.assertEqual((self.dispatched(), len(self.arrays.unsplit("50"))), ([], 10))
         # The own id of a split element names the element, never the array.
         self.array()
@@ -781,7 +796,7 @@ class Cases(Core):
             "3,",
             "5-3",
             "3:2",
-            "0-1000",
+            "0-999,1000",
             "1,5-3",
             "0-9%2",
             "[3]",
@@ -881,7 +896,7 @@ class Lists(unittest.TestCase):
                 )
 
     def test_a_compact_list_reads_back(self):
-        for indices in ([0], [0, 1, 2], [3, 5, 6, 7, 9], list(range(1, 1000, 2))):
+        for indices in ([0], list(range(1000)), [3, 5, 6, 7, 9], list(range(1, 1000, 2))):
             text = cancel_pending.compact(reversed(indices))
             self.assertEqual(cancel_pending._requested(text), indices)
 

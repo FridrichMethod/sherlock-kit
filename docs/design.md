@@ -621,7 +621,8 @@ them is pure: `_see` (what one read says of an index), `_plan`, `_replies` (what
   `squeue` read lists pending jobs only. No controller read that the site rules
   allow shows the version of the controller.
 - An index that another own pending job depends on is skipped, because Slurm
-  lifts a dependency on an element that it no longer finds.
+  lifts a dependency on an element that it no longer finds, and releases the
+  `aftercorr` partners that it has not split off once the array is dropped.
 
 ## Controller primitives
 

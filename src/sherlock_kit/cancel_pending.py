@@ -38,8 +38,9 @@ INDICES = re.compile(r"[0-9]{1,7}(?:-[0-9]{1,7})?(?:,[0-9]{1,7}(?:-[0-9]{1,7})?)
 EXPRESSION = re.compile(
     r"([0-9]+(?:-[0-9]+(?::[0-9]+)?)?(?:,[0-9]+(?:-[0-9]+(?::[0-9]+)?)?)*)(?:%[0-9]+)?"
 )
-# An element in the dependency text of squeue, as in afterok:N_k(unfulfilled) or after:N_k+5.
-DEPENDENCY = re.compile(r"after[a-z]*:([0-9]+)_([0-9]+)")
+# In the dependency text of squeue an element, as in afterok:N_k(unfulfilled) or after:N_k+5, or
+# a whole array, as in aftercorr:N_*(unfulfilled).
+DEPENDENCY = re.compile(r"(after[a-z]*):([0-9]+)_([0-9]+|\*)")
 OWNER = re.compile(r"[^()]*\(([0-9]+)\)")
 ACCEPTED = re.compile(r"scancel: Terminating job (\S+)")
 DECLINED = re.compile(r"scancel: error: Kill job error on job id ([0-9]+\S*): (.*)")
@@ -273,7 +274,10 @@ def _controller(lines: list[str], job: str, name: str, token: str, uid: int) -> 
 def _accounting(
     lines: list[str], job: str, uid: int
 ) -> tuple[dict[int, list[dict[str, str]]], set[str], bool]:
-    """(own rows of each element N_k, clusters of all own rows, whether everything was read)."""
+    """(own rows of each element N_k, clusters of all own rows, whether everything was read).
+
+    An accounting read without any own row of the array is not complete.
+    """
     rows: dict[int, list[dict[str, str]]] = {}
     clusters, complete = set(), _one(lines, "SHK_RC sacct ") == "0"
     for line in _after(lines, "SHK_A|"):
@@ -291,19 +295,24 @@ def _accounting(
         element = re.fullmatch(rf"{job}_([0-9]+)", row["JobID"])
         if element:
             rows.setdefault(int(element[1]), []).append(row)
-    return rows, clusters, complete
+    return rows, clusters, complete and bool(clusters)
 
 
 def _dependents(lines: list[str], job: str) -> dict[int, list[str]] | None:
-    """The own pending jobs whose dependency names an element, None when squeue failed."""
+    """The own pending jobs that depend on an element, None when squeue failed.
+
+    The dependency names the element, or is aftercorr on the array: element k of the waiting array
+    then depends on element k of this one.
+    """
     if _one(lines, "SHK_RC squeue ") != "0":
         return None
     found: dict[int, list[str]] = {}
     for line in _after(lines, "SHK_D|"):
         waiting, _, dependency = line.partition(details.SEPARATOR)
-        for array, task in DEPENDENCY.findall(dependency):
-            if array == job:
-                found.setdefault(int(task), []).append(waiting)
+        for kind, array, task in DEPENDENCY.findall(dependency):
+            index = waiting.partition("_")[2] if (kind, task) == ("aftercorr", "*") else task
+            if array == job and index.isdecimal():
+                found.setdefault(int(index), []).append(waiting)
     return found
 
 
@@ -420,8 +429,9 @@ def _verified(read: Read) -> bool:
 def _plan(index: int, seen: Seen, read: Read, never_started: bool) -> tuple[str, str | None]:
     """("match", None), or ("skip" | "unconfirmed", reason).
 
-    An index that an own pending job names in its dependency is skipped: cancelling it out of the
-    array record would lift that dependency, afterok included, and release the job.
+    An index that an own pending job depends on is skipped: cancelled out of the array record it is
+    gone for Slurm, which lifts the dependency, afterok included, and releases the job (an
+    aftercorr partner that shares its array's record, once the controller has dropped N).
     """
     from sherlock_kit.slurm import RUNNING, TERMINAL
 

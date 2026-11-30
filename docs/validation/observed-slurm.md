@@ -1316,7 +1316,12 @@ slurmdbd, three nodes) also showed; none of it was observed on Sherlock.
   ([`src/slurmctld/job_scheduler.c`, lines 3307-3322](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_scheduler.c#L3307)).
   Seen in the lab: jobs with `afterok`, `afternotok` and `after` on an index
   removed from the array record ran at once; `afterok` on a cancelled element
-  with its own record became `DependencyNeverSatisfied`.
+  with its own record became `DependencyNeverSatisfied`. An `aftercorr` partner
+  of a removed index waits until the whole array has ended and fails then if it
+  has a record of its own; one that shares its array's record keeps its
+  dependency, which is lifted when the controller drops the array (inferred from
+  [lines 3197-3221](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_scheduler.c#L3197),
+  the failure seen in the lab).
 - `squeue` without `--array` folds pending elements of one array into one row
   and shows the dependency of that row
   ([`src/squeue/print.c`, lines 259-304](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/squeue/print.c#L259)).
