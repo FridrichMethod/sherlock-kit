@@ -9,7 +9,7 @@ backfill, reservations or resource constraints.
 This guide describes a project workflow. Kit supplies submission, evidence and
 transfer primitives; it does not maintain a campaign ledger, certify model
 compatibility or choose scientific retry policies. Existing site rules,
-partition permissions and project pins still apply. See the
+partition permissions and project rules still apply. See the
 [design contract](design.md) and [allocation evidence](allocation.md).
 
 ## Select compatible resources by completion time
@@ -282,7 +282,7 @@ unable to restart; pending, running, requeued and unknown jobs keep it.
 
 1. For each needed, CPU-ready lane, reserve one first-pilot slot and a unique
    unit. Save the exact request and submission token durably before calling the
-   project-pinned Kit. Use the existing dry-run and preflight workflow.
+   project's installed Kit. Use the existing dry-run and preflight workflow.
 2. Submit other independent ready pilots within the campaign and pilot caps
    without waiting for the first pilot to finish. A global gate such as "model A
    must finish before model B can queue" requires an actual shared dependency.

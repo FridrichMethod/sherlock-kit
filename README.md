@@ -42,7 +42,7 @@ drives Stanford's Marlowe cluster the same way ([Marlowe](#marlowe)).
   show stays null, never 0.
 - **Agent-ready.** Operating rules and a skill for Claude Code and Codex ship
   with the package for each site, so each project gets the rules of the
-  version it pins.
+  version it has installed.
 - **Small and dependency-free.** One standard-library Python package plus fixed
   POSIX `sh` programs that run on the login node.
 
@@ -73,28 +73,30 @@ flowchart LR
 
 ## Install
 
-Pin a release tag as a dependency of the project that uses `shk` (Python 3.11
-or newer; `main` can be ahead of the latest release):
+Add `shk` to the dependencies of the project that uses it (Python 3.11 or
+newer), with no tag, branch or commit:
 
 ```toml
 [project]
 dependencies = [
-    "sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit@v0.13.0",
+    "sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit",
 ]
 ```
 
-or install it into the project environment directly:
+or install it into the project's environment (venv or Conda) directly:
 
 ```sh
-pip install 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit@v0.13.0'
+pip install 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'
 ```
 
-`shk --version` then prints `sherlock-kit 0.13.0 (git <commit>)`. The pin
-decides which `shk` runs; `[tool.sherlock-kit]` (step 2 below) describes the
-project. `shk` releases often: name the version in that one tag and the lock
-file, not in the project's code, tests, job scripts or guides, so that an
-upgrade changes nothing else. A separate environment for `shk`, upgrades, environments on Sherlock,
-use inside jobs, submodules and editable installs are covered in
+`shk --version` then prints `sherlock-kit 0.13.0 (git <commit>)`, the newest
+commit of `main`. `[tool.sherlock-kit]` (step 2 below) describes the project.
+Upgrade with `uv sync --upgrade-package sherlock-kit` in a uv project, or with
+`--force-reinstall --no-deps` added to the `pip install` above: without those
+options pip keeps the old commit while the version number is the same. `shk`
+changes often, so no file of the project but a lock file names its version. A
+separate environment for `shk`, upgrades, environments on Sherlock, use inside
+jobs, submodules and editable installs are covered in
 [Installation and connection](docs/install.md).
 
 ## Quick start
@@ -153,7 +155,7 @@ echo "hello from job $SLURM_JOB_ID" > out/hello.txt
 "$GROUP_HOME/demo/.venv-shk/bin/shk" manifest out
 ```
 
-The job calls the project's pinned install on Sherlock by its absolute path
+The job calls the project's install on Sherlock by its absolute path
 ([how to create it](docs/install.md#environments-on-sherlock)), or the
 `sha256sum` one-liner from the skill.
 

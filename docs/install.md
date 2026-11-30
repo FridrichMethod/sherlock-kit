@@ -1,33 +1,37 @@
 # Installation and connection
 
-`shk` is installed per project, from a pinned release, and reaches Sherlock
-through OpenSSH control masters that the user opens. This guide covers a
-project's pin and configuration, the install forms, environments on Sherlock
-and inside jobs, and the SSH setup; [Marlowe](#marlowe) covers the second
-packaged site. The [command reference](cli.md) describes what each command does
-once it runs.
+`shk` is installed into each project's own environment, from the newest commit
+of `main`, and reaches Sherlock through OpenSSH control masters that the user
+opens. This guide covers a project's dependency and configuration, upgrades,
+the install forms, environments on Sherlock and inside jobs, and the SSH setup;
+[Marlowe](#marlowe) covers the second packaged site. The
+[command reference](cli.md) describes what each command does once it runs.
 
-## Pin and configuration
+## Dependency and configuration
 
-A project that uses `shk` tracks two separate things: the pin decides which
-`shk` runs, and the configuration (`[tool.sherlock-kit]`, see
+A project that uses `shk` tracks two separate things: the dependency installs
+`shk`, and the configuration (`[tool.sherlock-kit]`, see
 [Configuration](cli.md#configuration)) tells that `shk` which project it
 serves. Neither replaces the other, and neither holds secrets.
 
-- **Pin** a release tag as a dependency of the project itself:
+- **Depend** on the repository, with no tag, branch or commit, in the project's
+  own `pyproject.toml`:
 
   ```toml
   [project]
   dependencies = [
-      "sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit@v0.13.0",
+      "sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit",
   ]
   ```
 
-  pip and uv both read this line, and a lock file such as `uv.lock` records the
-  tag's commit. A uv project may instead list plain `sherlock-kit` with the
-  `[tool.uv.sources]` entry under [Install forms](#install-forms). Never pin
-  `main` or another branch. `shk` uses only the standard library, so it rarely
-  conflicts with the project's other dependencies.
+  pip and uv both read this line and install the newest commit of `main` into
+  the project's environment, a venv and a Conda environment alike (in a Conda
+  `environment.yml` the line goes under `pip:`). A uv project may instead list
+  plain `sherlock-kit` with the `[tool.uv.sources]` entry under
+  [Install forms](#install-forms); a project that hatchling builds also sets
+  `allow-direct-references = true` in `[tool.hatch.metadata]`. `shk` uses only
+  the standard library, so it rarely conflicts with the project's other
+  dependencies.
 
 - **A separate environment** is for a project environment that cannot take
   `shk`: Python older than 3.11, or a Conda or GPU stack that should not
@@ -41,7 +45,7 @@ serves. Neither replaces the other, and neither holds secrets.
   `pyproject.toml` table wins. A Marlowe configuration lives in its own
   directory ([A project on both clusters](#a-project-on-both-clusters)).
 
-- **Agent copies**: run the pinned environment's `shk install-skill --project .`,
+- **Agent copies**: run the project environment's `shk install-skill --project .`,
   with the `--rules` option the project uses; adding `--check` compares the
   copies without writing and exits 1 when one is missing or stale.
 
@@ -50,35 +54,62 @@ serves. Neither replaces the other, and neither holds secrets.
   in particular) and adds only what is the project's own: its
   environment path, its check script, which tests need the cluster. It does
   not restate where a check, a build or a test runs; the rules and that
-  section decide it, and they change with the pinned release.
+  section decide it, and they change with the installed `shk`.
 
-- **Upgrade** by reading the [changelog](../CHANGELOG.md) entries between the
-  two versions, changing the tag in the pin, relocking (`uv lock`) or
-  reinstalling, checking `shk --version`, and rerunning `install-skill` with
-  the same options so that the copies match the new version.
+- **Name no version.** `shk` changes often, and an upgrade should edit no file
+  of the project by hand: the commit in a lock file is the only place that
+  names one. Do not put a version in the project's dependency line, code,
+  tests, job scripts or guides; do not compare `shk --version` with a fixed
+  string; and do not add a binding of the project's own, such as a wheel it
+  builds or hashes of the launcher and the package. Code that reads replies
+  relies on `schema_version` and on the keys the [command reference](cli.md)
+  documents, not on a version number, so it needs no change when the version
+  does. Provenance needs no pin: `shk --version` prints the installed commit,
+  and the spec that `submit` stores for each job records that line.
 
-- **Name the version once.** `shk` releases often, and an upgrade should cost
-  one changed tag. The tag in the pin, and the commit the lock file records
-  for it, are the only places in a project that name the version. Do not
-  repeat it in the project's code, tests, job scripts or guides; record
-  `shk --version` where provenance needs it, but do not compare it with a
-  fixed string; and do not add a binding of the project's own, such as a
-  wheel it builds or hashes of the launcher and the package. Code that reads
-  replies relies on `schema_version` and on the keys the
-  [command reference](cli.md) documents, not on a version number, so it needs
-  no change when the version does. The changelog says what each release
-  changes in replies and exit codes.
+## Upgrades
+
+One command takes the newest commit of `main`:
+
+| Environment | Command |
+|---|---|
+| uv project | `uv sync --upgrade-package sherlock-kit`, with the project's usual `uv sync` options |
+| pip, in a venv or a Conda environment | `pip install --force-reinstall --no-deps 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'` |
+
+Then check `shk --version` and rerun `install-skill` with the same options, so
+that the copies match. The [changelog](../CHANGELOG.md) says what changed in
+replies and exit codes, under `Unreleased` for commits after the latest
+release.
+
+- uv: `uv.lock` records the commit. A plain `uv lock`, `uv sync` or `uv run`
+  keeps it, so `shk` moves only with the command above or a general
+  `--upgrade`, and every machine that syncs from that lock gets the same commit. `uv pip install` of the line takes
+  the newest commit each time.
+- pip has no lock and decides by the version number alone. While the number on
+  `main` equals the installed one, `pip install`, with `-U` too, keeps the old
+  commit without a message, hence `--force-reinstall`. Once the number differs,
+  any `pip install` that reads the line, such as `pip install -e .` of the
+  project, takes the newest commit.
+- Environments on different machines resolve the line when each one installs:
+  upgrade the one on Sherlock together with the workstation's, and compare the
+  two `shk --version` lines.
+- Do not upgrade an environment that a running job or controller calls; upgrade
+  between campaigns.
+- A project that must hold one version, for example to replay a finished
+  experiment, appends a release tag or a commit (`@vX.Y.Z`) to the line until
+  it no longer needs to.
 
 ## Install forms
 
-Install from a release tag, as below; `main` can be ahead of the latest release.
-Older installs should follow their own `shk <command> --help`.
+The project environment form installs the newest commit of `main`, which can be
+ahead of the latest release. Older installs should follow their own
+`shk <command> --help`.
 
 `shk --version` prints `sherlock-kit 0.13.0 (FORM)`, where FORM names the install:
 
 | Form | How | FORM |
 |---|---|---|
-| Project environment (recommended) | `pip install 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit@v0.13.0'`, or a uv source with `tag = "v0.13.0"` | `git <commit>` |
+| Project environment (recommended) | `pip install 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'`, or the uv source below | `git <commit>` |
 | Submodule | a consumer checks out this repository as a Git submodule and invokes its stdlib-only `bin/shk` entry point | `submodule <path>` |
 | Editable | `pip install -e <path>` into an environment you choose; it follows that tree | `editable <path>` |
 
@@ -89,12 +120,12 @@ Installation and updates belong to the project; no global launcher is required.
 
 ```toml
 [tool.uv.sources]
-sherlock-kit = { git = "https://github.com/FridrichMethod/sherlock-kit", tag = "v0.13.0" }
+sherlock-kit = { git = "https://github.com/FridrichMethod/sherlock-kit" }
 ```
 
 ## Environments on Sherlock
 
-On Sherlock, create the project-pinned environment under `$GROUP_HOME` (a
+On Sherlock, create the project's `shk` environment under `$GROUP_HOME` (a
 small personal one may live in `$HOME`), never under scratch, with Python 3.11
 or newer. A login node takes checks that end in seconds and small pure-Python
 installs, such as the environment that holds `shk`: the toolkit reads that as
@@ -127,7 +158,7 @@ python3 -m venv "$GROUP_HOME/demo/.venv-shk"
 
 Use the environment's absolute executable path in batch scripts and controllers;
 do not assume the intended environment is active in every job. The project records
-the pinned version and environment path. For example, inside the appropriate job:
+that path. For example, inside the appropriate job:
 
 ```sh
 "$GROUP_HOME/demo/.venv-shk/bin/shk" manifest /path/to/run/out
@@ -239,7 +270,7 @@ The distinct `project` gives the two clusters distinct job names.
 From `<repo>/marlowe` or below, `shk --site marlowe ...` finds that
 configuration. From the repository root, where the Sherlock table is the
 nearest, add `--project-dir marlowe`; without it the command is exit 1
-`site_mismatch`. A pinned release without site support exits 1
+`site_mismatch`. An installed release without site support exits 1
 `config_invalid` on every command that reads the Marlowe file. The Marlowe
 skill and rules install beside the Sherlock ones:
 
@@ -268,8 +299,7 @@ purged"; keep what must last in `/projects/PROJECT` or on the workstation.
 People and agent sessions may run `shk` on a Marlowe login node. The system
 `python3` there is 3.10, older than `shk` needs: create an environment with
 Python 3.11 or newer through the `uv` module (`module load uv`) or a
-micromamba or conda environment, and install the project's pinned release
-into it as in [install forms](#install-forms). A Marlowe login node takes
+micromamba or conda environment, and install `shk` into it as in [install forms](#install-forms). A Marlowe login node takes
 short, light commands, compiling and environment builds: the site lists
 compiling among login-node uses, and building environments there is an owner
 choice that both Marlowe rules files carry. A workstation session may run
@@ -301,7 +331,7 @@ scratch, which may be purged. Every command that reaches Slurm carries
 configuration, and no environment variable selects a site. With
 `--site marlowe` the executor is local by itself on a compute node; the
 explicit `--executor local` makes a command on the wrong machine fail instead
-of dialing. For example, with the project's pinned environment in
+of dialing. For example, with the project's environment in
 `/projects/m000000/USER/demo/.venv-shk`:
 
 ```sh

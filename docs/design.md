@@ -167,7 +167,7 @@ account patterns, Slurm paths, the on-cluster test, rules and skill. Its
 `control_host` and `data_host` must not be a default alias of another
 packaged site, because consumers' Sherlock tables name both hosts explicitly
 and a copied table would talk to Sherlock. The rule that the two hosts differ
-applies only where the site's defaults differ. A pinned release without site
+applies only where the site's defaults differ. A release without site
 support reads a Marlowe configuration as `config_invalid` (unknown keys), so
 it stops before any remote call.
 
