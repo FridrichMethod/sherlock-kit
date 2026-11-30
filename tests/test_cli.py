@@ -209,6 +209,7 @@ class FrameTests(TempCase):
             [
                 "allocation",
                 "cancel",
+                "cancel-pending",
                 "doctor",
                 "install-skill",
                 "manifest",

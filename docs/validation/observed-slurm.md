@@ -687,7 +687,9 @@ tests:
   [requeue and preemption](#requeue-and-preemption) came from
   `scontrol requeue`, by hand and through `shk requeue --self`;
 - a record pending in `bioe` or `stat` that preempts `owners` jobs, the
-  caller's own included.
+  caller's own included;
+- `shk cancel-pending` and `scancel --ctld`, which rest on
+  [the source and an isolated cluster](#cancelling-array-elements).
 
 PreemptType, `EnforcePartLimits` and the limits of the partition QOS were not
 read either: the [partition read](#partition-tiers-and-preemption) ran
@@ -1251,3 +1253,83 @@ what [job updates in place](#job-updates-in-place) records:
   For a record that is not pending it prints the expression in use, which can
   be the Prefer, and no Prefer
   ([`src/slurmctld/job_mgr.c`, lines 11132-11138](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L11132)).
+
+### Cancelling array elements
+
+`shk cancel-pending` depends on these. Confirmed in the source at the same tag.
+"Seen in the lab" marks what an isolated Slurm 25.11.9 cluster (one controller,
+slurmdbd, three nodes) also showed; none of it was observed on Sherlock.
+
+- `scancel --ctld` sends one request, which the controller filters and executes
+  under one job write lock
+  ([`src/slurmctld/proc_req.c`, lines 5831-5857](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/proc_req.c#L5831)).
+  Per record it compares the job name exactly, the base state
+  (`job_state & JOB_STATE_BASE`) and the user id, after an answer for a record
+  that has finished
+  ([`src/slurmctld/job_mgr.c`, lines 4650-4667 and 4766-4786](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L4650)).
+  It has no filter for the Comment or for Restarts. In the lab, 3557 requests
+  against arrays whose elements were starting killed no element that had
+  started and none outside the request.
+- The client takes that path only without `--sibling`, a step and a job id
+  above 0x03FFFFFF; otherwise it filters a snapshot and signals job by job
+  ([`src/scancel/scancel.c`, lines 344-357](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/scancel/scancel.c#L344)).
+  Seen in the lab: without `--ctld`, `--state=PENDING` killed an element that
+  had started since the snapshot.
+- `N_[LIST]` selects an element by its own record, else by its bit in the array
+  record
+  ([`src/slurmctld/job_mgr.c`, lines 2465-2484](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L2465)).
+  The array record loses only the listed bits; with none left it becomes
+  CANCELLED, with start and end set to the time of the request
+  ([lines 5512-5576](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L5512)),
+  and prints `ArrayTaskId=4294967294`. While bits are left, nothing of the
+  removed elements is written to accounting. Seen in the lab: no record, and no
+  row of any kind, then or later, for an index removed that way.
+- Base state PENDING includes a requeued element, and one whose requeue is
+  still completing (`JobState=COMPLETING`): the request makes it
+  CANCELLED and COMPLETING while its old processes are being ended
+  ([lines 5251-5260](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L5251)).
+  Seen in the lab.
+- `scancel` exits 0 whatever was cancelled; with `--verbose` it names every
+  listed element on stderr, as `Terminating job N_[LIST]` (out of the array
+  record), `Terminating job N_k` (its own record) or
+  `Kill job error on job id ID: MESSAGE`
+  ([`src/scancel/scancel.c`, lines 263-315](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/scancel/scancel.c#L263)).
+  A lost reply prints `Unable to signal jobs: Operation not permitted` and exits
+  1, executed or not: the client returns the result of a comparison
+  ([`src/api/cancel.c`, lines 115-120](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/api/cancel.c#L115)).
+  Seen in the lab: a request whose client had given up ran when the stopped
+  controller went on.
+- Every path that takes a started job without a burst buffer back to PENDING
+  raises Restarts under the same lock
+  ([`src/slurmctld/job_mgr.c`, line 17995](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L17995),
+  and lines 3047, 6189 and 19064), and an element is split from the array
+  record before it starts
+  ([`src/slurmctld/node_scheduler.c`, line 2935](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/node_scheduler.c#L2935));
+  no code sets a bit of the array record again.
+- The request does not schedule a state save; the full save is due every 300 s
+  ([`src/slurmctld/slurmctld.h`, line 93](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/slurmctld.h#L93)).
+  Seen in the lab: after `kill -9` of the controller before a save, cancelled
+  indices were pending again, and an element that had started ran a second time
+  with Restarts=0 and one accounting row.
+- A dependency on an element is lifted when the controller finds neither a
+  record nor a bit of it
+  ([`src/slurmctld/job_scheduler.c`, lines 3307-3322](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_scheduler.c#L3307)).
+  Seen in the lab: jobs with `afterok`, `afternotok` and `after` on an index
+  removed from the array record ran at once; `afterok` on a cancelled element
+  with its own record became `DependencyNeverSatisfied`.
+- `squeue` without `--array` folds pending elements of one array into one row
+  and shows the dependency of that row
+  ([`src/squeue/print.c`, lines 259-304](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/squeue/print.c#L259)).
+  Seen in the lab.
+- slurmdbd refuses a wide window only without a job list
+  ([`src/slurmdbd/proc_req.c`, lines 1097-1099](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmdbd/proc_req.c#L1097)),
+  so `sacct --jobs=N` without `-S` reads every attempt.
+- `scontrol requeue N` accepts an emptied array record. Seen in the lab: it ran
+  the job script once more, without a task id.
+- The functions of this path are the same in 25.05.2, 25.05.9, 25.11.0, 25.11.4,
+  25.11.8 and 25.11.9, apart from an AdminComment argument. 25.05 turns the last
+  index of an array record into an element with its own record first, so its
+  line reads `Terminating job N_k`. A controller accepts the protocol of its own
+  series and of three older ones
+  ([`src/common/slurm_protocol_pack.c`, lines 214-222](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/common/slurm_protocol_pack.c#L214)),
+  so a 25.11 client is answered only by 25.11 or newer.

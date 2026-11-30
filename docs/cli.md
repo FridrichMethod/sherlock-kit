@@ -11,7 +11,8 @@ flag list. [Installation and connection](install.md) covers setup; the
 - [Configuration](#configuration)
 - [Sites](#sites): Sherlock and Marlowe
 - Jobs: [submit](#submit), [status](#status), [wait](#wait),
-  [cancel](#cancel), [update](#update), [occupancy](#occupancy)
+  [cancel](#cancel), [cancel-pending](#cancel-pending), [update](#update),
+  [occupancy](#occupancy)
 - Capacity: [resources](#resources), [resource summary](#resource-summary)
 - Accounting: [usage](#usage), Marlowe only
 - Inside a job: [allocation](#allocation),
@@ -46,6 +47,7 @@ shk status (--task T [--task T ...] [--campaign C [--campaign C ...]] [--run-dir
 shk wait (--task T [--task T ...] [--campaign C [--campaign C ...]] [--run-dir PATH [--run-dir PATH ...]] | --name NAME [--name NAME ...] | --all)
          [--since DAYS] --timeout DUR [--interval DUR] [--max-pending DUR]
 shk cancel (--task T [--campaign C] | --name NAME)
+shk cancel-pending --job-id N --expect-name NAME --expect-token TOKEN --indices LIST [--never-started] [--dry-run]
 shk push LOCAL REMOTE [--anywhere]
 shk pull REMOTE LOCAL [--validate NAME] [--replace]
 shk manifest DIR
@@ -58,7 +60,8 @@ shk manifest DIR
   text on stderr (exit 2). The `invalid_range` error of `usage` is exit 2 as
   well, but it is checked after the arguments parse and prints the JSON error
   document on stdout.
-- `submit`, `status`, `cancel`, `occupancy`, `resources` and `usage` report
+- `submit`, `status`, `cancel`, `cancel-pending`, `occupancy`, `resources` and
+  `usage` report
   `next_check_after`, 60 s after they ran; `wait` reports that of its last
   read.
 - Errors print `{"ok": false, "error": TOKEN, "message": ..., "hint": ...}`.
@@ -76,9 +79,9 @@ shk manifest DIR
 | 0 | ok |
 | 1 | local error: configuration, spec, verification, validator, malformed reply, failed remote read (`malformed_read`); this includes `site_mismatch`, a Marlowe `submit` or `usage` without `account` (`config_required`) and `account_not_found` (the configured account is not one of the caller's associations) |
 | 2 | usage error; also the `invalid_range` of `usage` |
-| 3 | refused, and nothing was submitted, cancelled, released, requeued or updated: live duplicate, finished task without `--resubmit`, missing `--courtesy-ack`, an `#SBATCH` directive `shk` owns, an incompatible partition list (`partitions_incompatible`), an `update` to a borrowed partition (`borrowed_not_allowed`), a remote guard that stopped before `sbatch`, `scancel` or `scontrol` ran, a `--preflight` request that Slurm rejects, push or pull on Sherlock; on Marlowe also a plain `submit` that Slurm's test rejects (the preflight reply, nothing staged) and push or pull on Marlowe (`transfer_on_marlowe`); `no_rates` (`usage` on a site without a packaged rate table, decided before any remote call) |
+| 3 | refused, and nothing was submitted, cancelled, released, requeued or updated: live duplicate, finished task without `--resubmit`, missing `--courtesy-ack`, an `#SBATCH` directive `shk` owns, an incompatible partition list (`partitions_incompatible`), an `update` to a borrowed partition (`borrowed_not_allowed`), a remote guard that stopped before `sbatch`, `scancel` or `scontrol` ran, a `cancel-pending` whose elements cannot be matched exactly, a `--preflight` request that Slurm rejects, push or pull on Sherlock; on Marlowe also a plain `submit` that Slurm's test rejects (the preflight reply, nothing staged) and push or pull on Marlowe (`transfer_on_marlowe`); `no_rates` (`usage` on a site without a packaged rate table, decided before any remote call) |
 | 4 | SSH transport or master check unavailable: `auth_required` (ask the user to open the master); `unavailable` with a local permission denial (check the sandbox; request per-command approval in Codex); `unavailable` with a `~/.ssh/config` hint (fix the client config); other `unavailable` or `timeout`, hint `run shk doctor` (run it, retry once after a minute, then stop), on Marlowe `run shk --site marlowe doctor` |
-| 5 | outcome unknown after a dispatched mutation: `sbatch` ran without printing a strict job id (its exit code and stderr are in `detail`, and the staged script, spec and stderr are kept), `scancel` exited nonzero, `scontrol` exited nonzero in `release` or `requeue`, the re-read after `scontrol update` in `update` failed or does not show the requested value on every record (whatever `scontrol` returned), or the reply was lost. Run the `shk status` command in the reply's `next`, not before the time it names (at least 60 s) |
+| 5 | outcome unknown after a dispatched mutation: `sbatch` ran without printing a strict job id (its exit code and stderr are in `detail`, and the staged script, spec and stderr are kept), `scancel` exited nonzero, `scontrol` exited nonzero in `release` or `requeue`, the re-read after `scontrol update` in `update` failed or does not show the requested value on every record (whatever `scontrol` returned), an element that `cancel-pending` dispatched has no confirmed result, or the reply was lost. Run the `shk` command in the reply's `next`, not before the time it names (at least 60 s) |
 | 6 | status ok, but the newest job of a requested name has an anomaly; `wait` ends there with outcome `anomaly` |
 
 ## Configuration
@@ -191,12 +194,14 @@ For a site other than Sherlock:
 
 - Every reply that prints `executor` adds `"site": "marlowe"` directly after
   it: both `status` forms, `wait`, the `submitted` and preflight replies of
-  `submit`, `cancel`, `occupancy`, `resources`, `usage`, `release`,
-  `requeue`, `update` and `allocation`; `doctor` adds it after `executor`
+  `submit`, `cancel`, every reply of `cancel-pending` that lists elements,
+  `occupancy`, `resources`, `usage`, `release`, `requeue`, `update` and
+  `allocation`; `doctor` adds it after `executor`
   at the top level and in `remote`. A reply that prints `executor` without
   `site` came from Sherlock.
-- The `dry_run`, `pushed`, `pulled` and `already_present` replies and the
-  exit 5 reply print neither. Error replies carry no `site` either, except
+- The `dry_run` reply of `submit`, the `pushed`, `pulled` and
+  `already_present` replies and the exit 5 reply of the other commands print
+  neither. Error replies carry no `site` either, except
   the errors of `status --details` (a failed read, a selected name none of
   whose rows parse), which keep the read's `executor` and `site`.
 - The `shk` commands that hints name carry the selector, as in
@@ -789,7 +794,165 @@ it runs on the workstation or in a login-node session.
 
 `cancel` cancels the live jobs of one name; a nonzero `scancel` exit is exit 5
 with `scancel exit RC` and Slurm's stderr text in `detail`, and a lost reply is
-exit 5 too; both are settled by the status read that `next` names.
+exit 5 too; both are settled by the status read that `next` names. It always
+addresses the whole name: for chosen elements of an array, use
+[cancel-pending](#cancel-pending).
+
+## `cancel-pending`
+
+`cancel-pending` cancels chosen elements of one own array that are still
+`PENDING`, and only those: for a caller that moves work that has not started
+to another job. `--job-id` is the ArrayJobId `N` (never `N_TASK`),
+`--expect-name` the job name, `--expect-token` the Slurm Comment
+(`shk submit --submission-token`), and `--indices` the explicit list, `3` or
+`3,5-7`, at most 1000 indices. Nothing is read from a configuration besides the
+executor and the site.
+
+List first, then cancel:
+
+```bash
+shk cancel-pending --job-id 4711 --expect-name shk.demo.train-a.0123456789 \
+    --expect-token batch-7 --indices 12,20-31 --never-started --dry-run
+shk cancel-pending --job-id 4711 --expect-name shk.demo.train-a.0123456789 \
+    --expect-token batch-7 --indices 12,20-31 --never-started >cancelled-4711.json
+```
+
+Keep the reply of the second command: for an element that shared the array's
+record, Slurm keeps nothing that a later read could show.
+
+One call is one read (`scontrol show job N`, the dependencies of the own
+pending jobs, `sacct --jobs=N`), at most one `scancel --ctld`, never retried,
+and one read again. `scancel` names every chosen element in one expression,
+`N_[12,20-31]`, with the own UID, the job name and `--state=PENDING`, and the
+controller matches all four and cancels under one lock:
+
+- An element that starts between the first read and the request is left
+  running; Slurm answers that its state is not `PENDING`.
+- Indices that have not started share one Slurm record. Only the listed ones
+  leave it.
+- The controller has no filter for the Comment, for `Restarts` or for an
+  earlier start. The token is verified in the first read, on every record; the
+  history is the caller's own question, below.
+
+It supports a `scancel` of Slurm 25.11, and of 25.05 from 25.05.2; every other
+version is refused. A 25.11 client is answered only by a controller of 25.11
+or newer, a 25.05 client by one of 25.05 or newer; the controller's own
+version is not read.
+
+### PENDING now, and never started
+
+`PENDING` says nothing about the past: a preempted and requeued element is
+`PENDING` again. Every read gives each element a `history`:
+
+| `history` | Evidence |
+|---|---|
+| `never_started` | the controller's record of it is `PENDING` or `CANCELLED` with `Restarts=0` and no node, and accounting was read completely and shows no row of it with a node, a restart or another state |
+| `requeued` | `Restarts` above 0, or more than one accounting row; a requeue of a record that never ran counts too |
+| `started` | a node, or a state or an accounting row that only a start reaches |
+| `unknown` | anything else: accounting unreadable or incomplete, or no record of the element |
+
+Start times are no evidence: Slurm also sets them on an element that was
+cancelled before it started. `--never-started` skips every element whose
+history is not `never_started`; without it a requeued element that is
+`PENDING` is cancelled too.
+
+### Plan
+
+| `plan` | `reason` |
+|---|---|
+| `match` | null: `PENDING`, identity verified (and never started, when asked) |
+| `skip` | `running` (`COMPLETING` included), `ended`, `not_pending` (another held or requeued state), `identity_mismatch`, `history_started`, `history_requeued`, `history_unknown`, or `dependents` |
+| `unconfirmed` | `no_record` (neither the controller nor accounting has it: never part of the array, or cancelled while it shared the array's record), `unreadable_record` or `conflicting_records` |
+
+`dependents` is an element that another own pending job names in its
+dependency, such as `--after-ok 4711_12`; the reply's `dependents` lists those
+jobs. Cancelled out of the array's record, the element is gone for Slurm, which
+then lifts the dependency, `afterok` included, and releases the job. A
+dependency on the whole array is not affected that way: `afterok:N` can no
+longer be satisfied, and an `aftercorr` partner waits until the array ended and
+then fails.
+
+Nothing is dispatched, and every element stays as it is, when the request is
+refused:
+
+| Exit | `error` | Cause |
+|---|---|---|
+| 1 | `spec_invalid` | the arguments, before any remote call; `N` above 67108863 is a federated id, for which `scancel` leaves the controller path |
+| 1 | `malformed_read` | the controller did not answer the read |
+| 3 | `unsupported_slurm` | the version of `scancel` |
+| 3 | `not_an_array` | `N` is a plain job or the own id of one element |
+| 3 | `no_controller_record` | the controller holds no record of `N`, so nothing is pending |
+| 3 | `cluster_unverified` | accounting does not show `N` on the site's cluster (`sherlock`, or `slurm` on Marlowe) |
+| 3 | `identity_mismatch` | no record of `N` has the name, the own UID and the token; the reply keeps the elements |
+
+### Results
+
+After the request, every requested element has a `result`, decided by the
+second read; the exit code and the messages of `scancel` decide nothing alone.
+
+| `result` | Meaning |
+|---|---|
+| `cancelled` | its own record is `CANCELLED`; or `scancel` named it as taken out of the array's record and no record or accounting row of it is left |
+| `started` | it started and is running or completing |
+| `ended` | it reached another terminal state, or was terminal in the first read (`before.state` tells which) |
+| `identity_mismatch` | its record differs from the expectation |
+| `skipped` | still there, not dispatched: `detail` is the plan's `reason` |
+| `pending` | the controller refused it (`detail` has the message) and it is still `PENDING` |
+| `unknown` | no evidence decides; `detail` says why |
+
+`results` lists the indices per result. Each element also has `reply` (what
+`scancel` said of it: `terminating_array_record`, `terminating_own_record`, the
+message, or null), `before` and `after` (the two reads: `raw_job_id`, `state`,
+`restarts`, `identity`, `history` and the accounting rows as `attempts`) and
+`history`, the worse of the two reads. `accounting_complete` tells whether
+accounting was complete in both.
+
+Exit 0 is a reply in which every dispatched element has a result other than
+`unknown`, which is not the same as cancelled (`action` `dispatched`, or
+`nothing_dispatched`). Exit 5 (`action` `unknown`) keeps the whole reply and
+names the read to make in `next`, the same command with `--dry-run`. The `detail`
+of a dispatched element that stays `unknown` is:
+
+- `vanished`: no record and no row of it are left, but no reply of `scancel`
+  says that this request cancelled it.
+- `still_pending`: after a lost reply the request may still run.
+- `not_yet_terminal`: it started and was requeued in between, `scancel`
+  accepted it, and its old processes are still being ended.
+- `second_read_failed`, `unreadable_record` or `conflicting_records`.
+
+### When an index may be reassigned
+
+Reassign an index only when the reply that cancelled it shows all of:
+
+1. `result` is `cancelled` (or `ended` with `before.state` `CANCELLED`);
+2. `history` is `never_started`, for work that must not run twice;
+3. `before.identity` is `verified`.
+
+and when a later `--dry-run`, at least 5 minutes after it, shows the index as
+neither `PENDING` nor running (a refusal with `no_controller_record` will do:
+the whole array is gone). The controller does not save its state
+when it cancels: one that dies before its next save, at most 300 s later, comes
+back with the index pending again. Such a crash can also forget a start that it
+had not saved, together with its accounting row, so `never_started` holds
+within one life of the controller. Where a second run would do harm, also check
+the marker that the job itself writes for each index.
+
+An index that is `unknown` is not free. `still_pending` and `not_yet_terminal`
+settle with the next reads. For `vanished`, Slurm has no further proof: the
+evidence is `before` in that reply, and a later `--dry-run` that shows
+`no_record` with empty `attempts` and `accounting_complete`.
+
+A repeated call is harmless. It dispatches nothing for elements that are no
+longer pending, and shows an element that had its own record as `ended` and one
+that shared the array's record as `unknown` (`no_record`).
+
+Three effects reach beyond the listed elements. When the last index leaves the
+array's record, that record becomes `CANCELLED`: requeue elements by `N_TASK`
+only, since `scontrol requeue N` would then start one more job without a task
+id, and running elements are no longer requeued by their exit code
+(`RequeueExit`). An array with a cancelled element counts as failed for
+`afterok:N`. A `CANCELLED` element that has its own record can be requeued by
+its owner until the controller drops the record.
 
 ## `occupancy`
 

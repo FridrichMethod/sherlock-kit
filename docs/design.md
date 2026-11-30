@@ -586,6 +586,39 @@ is a lost reply, each with a `next` like submit's. `occupancy` reads the
 partition's current use with the fixed-width `squeue -O` layout
 ([verified live with 0.2.0](validation/observed-slurm.md#occupancy)).
 
+`cancel-pending` addresses elements, not a name, so it is a command of its own
+and `cancel` is unchanged. `cancel_pending.py` runs `array.sh` (read),
+`cancel-pending.sh` (one `scancel`) and `array.sh` again, and everything between
+them is pure: `_see` (what one read says of an index), `_plan`, `_replies` (what
+`scancel` said of it) and `_settle`
+([command reference](cli.md#cancel-pending)). Its choices:
+
+- The controller decides what is cancelled. `scancel --ctld` sends one request
+  that `slurmctld` filters and executes under one job write lock; without
+  `--ctld`, and for a job id above 0x03FFFFFF, a step or `--sibling`, `scancel`
+  filters a snapshot itself and kills job by job, which killed a running
+  element in a lab. The version gate, the id bound and the removal of every
+  `SCANCEL_*` and `SLURM_*` variable keep the request on the controller path.
+- One expression `N_[a,b-c]` with sorted indices that the read just saw
+  pending: an index that is not below MaxArraySize refuses the whole request,
+  overlapping arguments answer `Terminating job N` without an index, and the
+  plain form accepts numbers that select the whole array.
+- The second read decides the result, with one exception that Slurm forces: an
+  index cancelled out of the shared record leaves no record and no accounting
+  row, so `Terminating job N_[...]` and its absence decide together. Absence
+  alone is `vanished`, because an element that was finished and purged is absent
+  too.
+- A history needs both sources and both reads. The controller forgets with its
+  memory and accounting is written later, so evidence of a start from either
+  counts, and `never_started` needs the record, a complete accounting read, and
+  the same again afterwards. NodeList, not Start, tells an allocation: Slurm
+  sets a Start on an element cancelled before it ran.
+- The cluster is the one accounting shows for `N` (`Site.cluster`). No
+  controller read that the site rules allow names the cluster or the version of
+  the controller.
+- An index that another own pending job depends on is skipped, because Slurm
+  lifts a dependency on an element that it no longer finds.
+
 ## Controller primitives
 
 Every operational JSON document, errors included, carries `schema_version: 1`;
@@ -763,6 +796,13 @@ The pull contract is payload-only:
 - `--all` lists names by prefix within a time window; there is no ledger of
   everything ever submitted.
 - Cost is informational: no budget, cap or reservation.
+- `cancel-pending` matches the token and the history only in its reads: an
+  element that started, was requeued and is `PENDING` again when the request
+  arrives is cancelled, and shows as `requeued` afterwards. A result holds
+  within one life of the controller: the request is on disk with its next state
+  save, at most 300 s later, and a crash before that can revive a cancelled
+  index, or forget a start together with its accounting row. Slurm's boot time
+  would show it, but `scontrol show config` is outside the site rules.
 - The 60 s cadence is advisory (`next_check_after`), enforced by the rules, not
   by a file. `shk wait` keeps it by construction within one run and toward
   the reply before it, since its first read comes 60 s after it starts, but

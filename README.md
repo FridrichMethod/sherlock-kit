@@ -197,6 +197,7 @@ how `shk` finds the task in Slurm.
 | | `shk wait` | Repeat the status read, at least 60 s apart and bounded by `--timeout`, until the tasks settle or one fails; one reply at the end |
 | | `shk cancel` | Cancel the live jobs of one task or name |
 | | `shk release` | Release an identity-verified user hold |
+| | `shk cancel-pending` | Cancel chosen elements of one own array that are still PENDING, matched by the controller, with a result per element |
 | | `shk update` | Change one field of an identity-verified job in place: a shorter time limit, the partition or the features while it pends, or an array's throttle |
 | Capacity | `shk occupancy` | Running and pending jobs per user; required before borrowed partitions |
 | | `shk resources` | Configured minus allocated node capacity, per node or as a `--summary` |
