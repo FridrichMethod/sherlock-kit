@@ -1,4 +1,4 @@
-"""shk cancel-pending: array.sh and cancel-pending.sh, run for real against a fake slurmctld.
+"""shk cancel --job-id: array.sh and cancel-pending.sh, run for real against a fake slurmctld.
 
 fakes/array_slurm.py models what Slurm 25.11.9 does with array records and scancel --ctld; the
 cases run under dash, under bash as sh, over the fake ssh and as Marlowe. Values are synthetic.
@@ -51,7 +51,7 @@ class ArrayFlow(Flow):
 
     def cancel(self, indices, *extra, job="50", name=NAME, token=TOKEN):
         return self.shk(
-            "cancel-pending",
+            "cancel",
             "--job-id",
             job,
             "--expect-name",
@@ -60,8 +60,21 @@ class ArrayFlow(Flow):
             token,
             "--indices",
             indices,
+            "--pending",
             *extra,
         )
+
+    def usage_error(self, *argv):
+        """The message of a usage error: exit 2, text on stderr and nothing on stdout."""
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            redirect_stdout(out),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit, msg=argv) as caught,
+        ):
+            cli.main(["--project-dir", str(self.tmp), *argv], modules=[slurm])
+        self.assertEqual((caught.exception.code, out.getvalue()), (2, ""), argv)
+        return err.getvalue().splitlines()[-1]
 
     def array(self, indices=None, **changes):
         chosen = list(range(10) if indices is None else indices)
@@ -284,12 +297,12 @@ class Core:
             *sites.selector(self.record()),
             "--executor",
             self.executor,
-            "cancel-pending",
+            "cancel",
         ])
         self.assertEqual(
             report["next"],
             f"{command} --job-id 50 --expect-name {NAME} --expect-token {TOKEN} "
-            f"--indices 3,5 --dry-run (not before {NEXT})",
+            f"--indices 3,5 --pending --dry-run (not before {NEXT})",
         )
         self.assertEqual(len(self.dispatched()), 1)  # never retried
         code, report = self.cancel("3,5", "--dry-run")
@@ -810,6 +823,55 @@ class Cases(Core):
                 self.assertEqual(self.cancel("3", job=job)[1]["error"], "spec_invalid")
         self.assertEqual(self.cancel("3", name="")[1]["error"], "spec_invalid")
         self.assertEqual(self.cancel("3", token="bad|token")[1]["error"], "spec_invalid")
+        self.assertEqual(self.arrays.calls(), [])
+
+    def test_the_two_forms_of_cancel_share_no_option(self):
+        # An ignored --indices or --dry-run would cancel every live job of the name.
+        self.array()
+        required = {
+            "--expect-name": [NAME],
+            "--expect-token": [TOKEN],
+            "--indices": ["3"],
+            "--pending": [],
+        }
+        options = {**required, "--never-started": [], "--dry-run": []}
+        for selector in (["--name", NAME], ["--task", "t"], ["--task", "t", "--campaign", "c"]):
+            for option, value in options.items():
+                for given in (value, [""]) if value else (value,):
+                    with self.subTest(selector=selector, option=option, value=given):
+                        self.assertEqual(
+                            self.usage_error("cancel", *selector, option, *given),
+                            f"shk cancel: error: {option}: only with --job-id",
+                        )
+        every = [word for option, value in options.items() for word in (option, *value)]
+        self.assertEqual(
+            self.usage_error("cancel", "--name", NAME, *every),
+            f"shk cancel: error: {', '.join(options)}: only with --job-id",
+        )
+        for left in required:
+            given = [
+                w for option, value in options.items() if option != left for w in (option, *value)
+            ]
+            with self.subTest(missing=left):
+                self.assertEqual(
+                    self.usage_error("cancel", "--job-id", "50", *given),
+                    f"shk cancel: error: --job-id also requires {left}",
+                )
+        self.assertEqual(
+            self.usage_error("cancel", "--job-id", "50"),
+            f"shk cancel: error: --job-id also requires {', '.join(required)}",
+        )
+        for campaign in ("c", "default", ""):
+            with self.subTest(campaign=campaign):
+                self.assertEqual(
+                    self.usage_error("cancel", "--job-id", "50", *every, "--campaign", campaign),
+                    "shk cancel: error: --campaign: only with --task",
+                )
+        for other in ("--name", "--task"):
+            with self.subTest(other=other):
+                message = self.usage_error("cancel", "--job-id", "50", *every, other, NAME)
+                self.assertIn("not allowed with argument", message)
+        self.assertIn("--task --name --job-id is required", self.usage_error("cancel", *every))
         self.assertEqual(self.arrays.calls(), [])
 
 

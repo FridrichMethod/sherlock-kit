@@ -1,4 +1,4 @@
-# shk cancel-pending N NAME LIST: one scancel --ctld of N_[LIST], never retried. The controller
+# shk cancel --job-id (N NAME LIST): one scancel --ctld of N_[LIST], never retried. The controller
 # matches each element of LIST, the owner, NAME and the state PENDING under one lock and cancels
 # only what matches; without --ctld scancel filters an earlier snapshot itself, so a SCANCEL_* or
 # SLURM_* variable must not steer it. Every line of scancel is printed as SHK_ERR|, uncut (with

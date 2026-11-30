@@ -11,7 +11,7 @@ flag list. [Installation and connection](install.md) covers setup; the
 - [Configuration](#configuration)
 - [Sites](#sites): Sherlock and Marlowe
 - Jobs: [submit](#submit), [status](#status), [wait](#wait),
-  [cancel](#cancel), [cancel-pending](#cancel-pending), [update](#update),
+  [cancel](#cancel), [update](#update),
   [occupancy](#occupancy)
 - Capacity: [resources](#resources), [resource summary](#resource-summary)
 - Accounting: [usage](#usage), Marlowe only
@@ -47,7 +47,7 @@ shk status (--task T [--task T ...] [--campaign C [--campaign C ...]] [--run-dir
 shk wait (--task T [--task T ...] [--campaign C [--campaign C ...]] [--run-dir PATH [--run-dir PATH ...]] | --name NAME [--name NAME ...] | --all)
          [--since DAYS] --timeout DUR [--interval DUR] [--max-pending DUR]
 shk cancel (--task T [--campaign C] | --name NAME)
-shk cancel-pending --job-id N --expect-name NAME --expect-token TOKEN --indices LIST [--never-started] [--dry-run]
+shk cancel --job-id N --expect-name NAME --expect-token TOKEN --indices LIST --pending [--never-started] [--dry-run]
 shk push LOCAL REMOTE [--anywhere]
 shk pull REMOTE LOCAL [--validate NAME] [--replace]
 shk manifest DIR
@@ -60,7 +60,7 @@ shk manifest DIR
   text on stderr (exit 2). The `invalid_range` error of `usage` is exit 2 as
   well, but it is checked after the arguments parse and prints the JSON error
   document on stdout.
-- `submit`, `status`, `cancel`, `cancel-pending`, `occupancy`, `resources` and
+- `submit`, `status`, `cancel`, `occupancy`, `resources` and
   `usage` report
   `next_check_after`, 60 s after they ran; `wait` reports that of its last
   read.
@@ -79,9 +79,9 @@ shk manifest DIR
 | 0 | ok |
 | 1 | local error: configuration, spec, verification, validator, malformed reply, failed remote read (`malformed_read`); this includes `site_mismatch`, a Marlowe `submit` or `usage` without `account` (`config_required`) and `account_not_found` (the configured account is not one of the caller's associations) |
 | 2 | usage error; also the `invalid_range` of `usage` |
-| 3 | refused, and nothing was submitted, cancelled, released, requeued or updated: live duplicate, finished task without `--resubmit`, missing `--courtesy-ack`, an `#SBATCH` directive `shk` owns, an incompatible partition list (`partitions_incompatible`), an `update` to a borrowed partition (`borrowed_not_allowed`), a remote guard that stopped before `sbatch`, `scancel` or `scontrol` ran, a `cancel-pending` whose elements cannot be matched exactly, a `--preflight` request that Slurm rejects, push or pull on Sherlock; on Marlowe also a plain `submit` that Slurm's test rejects (the preflight reply, nothing staged) and push or pull on Marlowe (`transfer_on_marlowe`); `no_rates` (`usage` on a site without a packaged rate table, decided before any remote call) |
+| 3 | refused, and nothing was submitted, cancelled, released, requeued or updated: live duplicate, finished task without `--resubmit`, missing `--courtesy-ack`, an `#SBATCH` directive `shk` owns, an incompatible partition list (`partitions_incompatible`), an `update` to a borrowed partition (`borrowed_not_allowed`), a remote guard that stopped before `sbatch`, `scancel` or `scontrol` ran, a `cancel --job-id` whose elements cannot be matched exactly, a `--preflight` request that Slurm rejects, push or pull on Sherlock; on Marlowe also a plain `submit` that Slurm's test rejects (the preflight reply, nothing staged) and push or pull on Marlowe (`transfer_on_marlowe`); `no_rates` (`usage` on a site without a packaged rate table, decided before any remote call) |
 | 4 | SSH transport or master check unavailable: `auth_required` (ask the user to open the master); `unavailable` with a local permission denial (check the sandbox; request per-command approval in Codex); `unavailable` with a `~/.ssh/config` hint (fix the client config); other `unavailable` or `timeout`, hint `run shk doctor` (run it, retry once after a minute, then stop), on Marlowe `run shk --site marlowe doctor` |
-| 5 | outcome unknown after a dispatched mutation: `sbatch` ran without printing a strict job id (its exit code and stderr are in `detail`, and the staged script, spec and stderr are kept), `scancel` exited nonzero, `scontrol` exited nonzero in `release` or `requeue`, the re-read after `scontrol update` in `update` failed or does not show the requested value on every record (whatever `scontrol` returned), an element that `cancel-pending` dispatched has no confirmed result, or the reply was lost. Run the `shk` command in the reply's `next`, not before the time it names (at least 60 s) |
+| 5 | outcome unknown after a dispatched mutation: `sbatch` ran without printing a strict job id (its exit code and stderr are in `detail`, and the staged script, spec and stderr are kept), `scancel` exited nonzero, `scontrol` exited nonzero in `release` or `requeue`, the re-read after `scontrol update` in `update` failed or does not show the requested value on every record (whatever `scontrol` returned), an element that `cancel --job-id` dispatched has no confirmed result, or the reply was lost. Run the `shk` command in the reply's `next`, not before the time it names (at least 60 s) |
 | 6 | status ok, but the newest job of a requested name has an anomaly; `wait` ends there with outcome `anomaly` |
 
 ## Configuration
@@ -194,7 +194,7 @@ For a site other than Sherlock:
 
 - Every reply that prints `executor` adds `"site": "marlowe"` directly after
   it: both `status` forms, `wait`, the `submitted` and preflight replies of
-  `submit`, `cancel`, every reply of `cancel-pending` that lists elements,
+  `submit`, `cancel`, every reply of `cancel --job-id` that lists elements,
   `occupancy`, `resources`, `usage`, `release`, `requeue`, `update` and
   `allocation`; `doctor` adds it after `executor`
   at the top level and in `remote`. A reply that prints `executor` without
@@ -203,7 +203,7 @@ For a site other than Sherlock:
   `already_present` replies and the exit 5 reply of the other commands print
   neither. Error replies carry no `site` either, except
   the errors of `status --details` (a failed read, a selected name none of
-  whose rows parse) and the replies of `cancel-pending` that list elements,
+  whose rows parse) and the replies of `cancel --job-id` that list elements,
   which keep the read's `executor` and `site`.
 - The `shk` commands that hints name carry the selector, as in
   `run shk --site marlowe doctor`,
@@ -213,8 +213,8 @@ For a site other than Sherlock:
   `REMOTE is not a directory on Marlowe`).
 - The exit 5 `next` is one replayable argv that carries the selector:
   `shk --project-dir DIR --site marlowe --executor KIND status SELECTOR (not before T)`,
-  with `cancel-pending --job-id N ... --indices LIST --dry-run` in place of
-  `status SELECTOR` for `cancel-pending`.
+  with `cancel --job-id N ... --indices LIST --pending --dry-run` in place of
+  `status SELECTOR` for `cancel --job-id`.
 
 Sherlock's replies, hints and `next` are those of a kit without sites.
 
@@ -795,29 +795,33 @@ it runs on the workstation or in a login-node session.
 
 ## `cancel`
 
-`cancel` cancels the live jobs of one name; a nonzero `scancel` exit is exit 5
-with `scancel exit RC` and Slurm's stderr text in `detail`, and a lost reply is
-exit 5 too; both are settled by the status read that `next` names. It always
-addresses the whole name: for chosen elements of an array, use
-[cancel-pending](#cancel-pending).
+`cancel --task` or `--name` cancels the live jobs of one name, running ones
+included; a nonzero `scancel` exit is exit 5 with `scancel exit RC` and Slurm's
+stderr text in `detail`, and a lost reply is exit 5 too; both are settled by the
+status read that `next` names. It always addresses the whole name; `--job-id`
+addresses [chosen pending elements](#chosen-pending-elements-of-an-array) of an
+array instead. The two forms share no option: one that belongs to the other
+form, such as `--indices` or `--dry-run` with `--name`, is never ignored but a
+usage error (exit 2) before any remote call.
 
-## `cancel-pending`
+### Chosen pending elements of an array
 
-`cancel-pending` cancels chosen elements of one own array that are still
+`cancel --job-id` cancels chosen elements of one own array that are still
 `PENDING`, and only those: for a caller that moves work that has not started
 to another job. `--job-id` is the ArrayJobId `N` (never `N_TASK`),
 `--expect-name` the job name, `--expect-token` the Slurm Comment
 (`shk submit --submission-token`), and `--indices` the explicit list, `3` or
-`3,5-7`, at most 1000 indices. Nothing is read from a configuration besides the
-executor and the site.
+`3,5-7`, at most 1000 indices. These and `--pending`, which says that no other
+state is cancelled, are required. Nothing is read from a configuration besides
+the executor and the site.
 
 List first, then cancel:
 
 ```bash
-shk cancel-pending --job-id 4711 --expect-name shk.demo.train-a.0123456789 \
-    --expect-token batch-7 --indices 12,20-31 --never-started --dry-run >plan-4711.json
-shk cancel-pending --job-id 4711 --expect-name shk.demo.train-a.0123456789 \
-    --expect-token batch-7 --indices 12,20-31 --never-started >cancelled-4711.json
+shk cancel --job-id 4711 --expect-name shk.demo.train-a.0123456789 \
+    --expect-token batch-7 --indices 12,20-31 --pending --never-started --dry-run >plan-4711.json
+shk cancel --job-id 4711 --expect-name shk.demo.train-a.0123456789 \
+    --expect-token batch-7 --indices 12,20-31 --pending --never-started >cancelled-4711.json
 ```
 
 Keep both replies: for an element that shared the array's record, Slurm keeps
@@ -842,7 +846,7 @@ version is refused. A 25.11 client is answered only by a controller of 25.11
 or newer, a 25.05 client by one of 25.05 or newer; the controller's own
 version is not read.
 
-### PENDING now, and never started
+#### PENDING now, and never started
 
 `PENDING` says nothing about the past: a preempted and requeued element is
 `PENDING` again. Every read gives each element a `history`:
@@ -860,7 +864,7 @@ history in the first read is not `never_started` (one that starts and is
 requeued before the request arrives is still cancelled, and shows `requeued`);
 without it a requeued element that is `PENDING` is cancelled too.
 
-### Plan
+#### Plan
 
 | `plan` | `reason` |
 |---|---|
@@ -892,7 +896,7 @@ refused:
 | 3 | `cluster_unverified` | accounting does not show `N` on the site's cluster (`sherlock`, or `slurm` on Marlowe) |
 | 3 | `identity_mismatch` | no record of `N` has the name, the own UID and the token; the reply keeps the elements |
 
-### Results
+#### Results
 
 After the request, every requested element has a `result`, decided by the
 second read; the exit code and the messages of `scancel` decide nothing alone.
@@ -948,7 +952,7 @@ READ    = {"job_id_raw": ID | null, "state": STATE | null, "restarts": N | null,
 Exit 0 is a reply in which every dispatched element has a result other than
 `unknown`, which is not the same as cancelled. Exit 5 (`action` `unknown`) keeps
 the whole reply and adds `detail` and `next`, which reads the unresolved indices
-again with `cancel-pending --dry-run`. The `detail` of a dispatched element that
+again with `--dry-run`. The `detail` of a dispatched element that
 stays `unknown` is:
 
 - `vanished`: no record of it is left, and no line of `scancel` that accounting
@@ -963,7 +967,7 @@ stays `unknown` is:
   running.
 - `second_read_failed`, `unreadable_record` or `conflicting_records`.
 
-### When an index may be reassigned
+#### When an index may be reassigned
 
 Reassign an index only when the reply that cancelled it shows all of:
 

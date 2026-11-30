@@ -688,7 +688,7 @@ tests:
   `scontrol requeue`, by hand and through `shk requeue --self`;
 - a record pending in `bioe` or `stat` that preempts `owners` jobs, the
   caller's own included;
-- `shk cancel-pending` and `scancel --ctld`, which rest on
+- `shk cancel --job-id` and `scancel --ctld`, which rest on
   [the source and an isolated cluster](#cancelling-array-elements).
 
 PreemptType, `EnforcePartLimits` and the limits of the partition QOS were not
@@ -1256,7 +1256,7 @@ what [job updates in place](#job-updates-in-place) records:
 
 ### Cancelling array elements
 
-`shk cancel-pending` depends on these. Confirmed in the source at the same tag.
+`shk cancel --job-id` depends on these. Confirmed in the source at the same tag.
 "Seen in the lab" marks what an isolated Slurm 25.11.9 cluster (one controller,
 slurmdbd, three nodes) also showed; none of it was observed on Sherlock.
 

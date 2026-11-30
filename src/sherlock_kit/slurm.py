@@ -765,12 +765,17 @@ def _register_status(subparsers: Subparsers) -> None:
 
 
 def _register_cancel(subparsers: Subparsers) -> None:
-    parser = subparsers.add_parser("cancel", help="scancel verified own live jobs of one task/name")
+    parser = subparsers.add_parser(
+        "cancel",
+        help="scancel verified own live jobs of one task/name, or chosen PENDING array elements",
+    )
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--task")
     which.add_argument("--name")
-    parser.add_argument("--campaign", default="default")
-    parser.set_defaults(handler=cancel)
+    which.add_argument("--job-id", help="an ArrayJobId (N only): cancel chosen PENDING elements")
+    parser.add_argument("--campaign", help="with --task (default: default)")
+    cancel_pending.add_arguments(parser)
+    parser.set_defaults(handler=cancel, usage_error=parser.error)
 
 
 def _register_occupancy(subparsers: Subparsers) -> None:
@@ -782,11 +787,10 @@ def _register_occupancy(subparsers: Subparsers) -> None:
 
 
 def register(subparsers: Subparsers) -> None:
-    """Add submit, status, cancel, cancel-pending and occupancy, then resources and control."""
+    """Add submit, status, cancel and occupancy, then resources and control."""
     _register_submit(subparsers)
     _register_status(subparsers)
     _register_cancel(subparsers)
-    cancel_pending.register(subparsers)
     _register_occupancy(subparsers)
     node_resources.register(subparsers)
     control.register(subparsers)
@@ -1127,10 +1131,15 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
 
 
 def cancel(args: argparse.Namespace, ctx: Context) -> Outcome:
-    """`shk cancel`: scancel the live jobs of one name (one mutation)."""
+    """`shk cancel`: scancel the live jobs of one name, or chosen elements (one mutation)."""
+    if problem := cancel_pending.misuse(args):
+        args.usage_error(problem)  # exit 2
+    if args.job_id is not None:
+        return cancel_pending.cancel_pending(args, ctx)
     if args.task is not None:
-        name = _task_name(ctx, args.campaign, args.task)
-        selector = _task_selector(args.task, args.campaign)
+        campaign = "default" if args.campaign is None else args.campaign
+        name = _task_name(ctx, campaign, args.task)
+        selector = _task_selector(args.task, campaign)
     else:
         name = _checked_name(args.name)
         selector = f"--name {name}"

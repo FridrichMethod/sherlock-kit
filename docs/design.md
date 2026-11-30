@@ -28,7 +28,7 @@ default site.
 | `rates.py` | the packaged rate table of a site with a recharge (checked once on load, `firm_until`), the split of a usage range into segments, the site-local date, and cost and rounding |
 | `doctor.py` | read-only checks |
 | `spec.py`, `cpu_threads.py`, `slurm.py`, `details.py`, `node_resources.py`, `control.py` | resources (one partition or a compatible partition list), job name, sbatch argv and its optional thread-budget `env` prefix; `submit` (with the `--preflight` estimate), `status`, `cancel`, `occupancy`, `resources` (per node or `--summary`), `release`, `requeue`, `update` |
-| `cancel_pending.py` | `cancel-pending`: the `array.sh` read before and after, the plan of each index, the one `cancel-pending.sh` request and the result of each index |
+| `cancel_pending.py` | `cancel --job-id`: the `array.sh` read before and after, the plan of each index, the one `cancel-pending.sh` request and the result of each index |
 | `wait.py` | `wait`: a bounded loop over the `status` read, with the outcome decision and the backoff |
 | `usage.py` | `usage`: the one `usage.sh` read, its record parsing and association check, the sharing of the caller's runs among segments, and the priced reply |
 | `allocation.py` | local worker PID and allocation/step evidence, strict field parsing, actual resources and GPU SKU candidates of the node records |
@@ -257,7 +257,7 @@ A reply from a site other than Sherlock carries `"site": NAME` after
 `executor`, from one helper (`sites.reply_fields`), and the `shk` commands of
 its hints and exit 5 `next` carry `--site NAME` (`sites.selector`,
 `sites.command`). Error replies carry no `site`, except the errors of
-`status --details` and the replies of `cancel-pending` that list elements,
+`status --details` and the replies of `cancel --job-id` that list elements,
 which keep the read's `executor` and `site`. Sherlock adds
 nothing, so its replies, hints and `next` are those of a kit without sites.
 
@@ -588,13 +588,17 @@ is a lost reply, each with a `next` like submit's. `occupancy` reads the
 partition's current use with the fixed-width `squeue -O` layout
 ([verified live with 0.2.0](validation/observed-slurm.md#occupancy)).
 
-`cancel-pending` addresses elements, not a name, so it is a command of its own
-and `cancel` is unchanged. `cancel_pending.py` runs `array.sh` (read),
-`cancel-pending.sh` (one `scancel`) and `array.sh` again, and everything between
-them is pure: `_see` (what one read says of an index), `_plan`, `_replies` (what
-`scancel` said of it) and `_settle`
-([command reference](cli.md#cancel-pending)). Its choices:
+`cancel --job-id` addresses chosen elements instead of a name, with programs of
+its own: `cancel_pending.py` runs `array.sh` (read), `cancel-pending.sh` (one
+`scancel`) and `array.sh` again, and everything between them is pure: `_see`
+(what one read says of an index), `_plan`, `_replies` (what `scancel` said of
+it) and `_settle`
+([command reference](cli.md#chosen-pending-elements-of-an-array)). Its choices:
 
+- The two forms of `cancel` share no option (`misuse`, exit 2 before any remote
+  call): `cancel --name NAME --indices 3` with the index ignored would end every
+  live job of the name. `--pending` is required, so the command line says what
+  the request is limited to.
 - The controller decides what is cancelled. `scancel --ctld` sends one request
   that `slurmctld` filters and executes under one job write lock; without
   `--ctld`, and for a job id above 0x03FFFFFF, a step or `--sibling`, `scancel`
@@ -801,7 +805,7 @@ The pull contract is payload-only:
 - `--all` lists names by prefix within a time window; there is no ledger of
   everything ever submitted.
 - Cost is informational: no budget, cap or reservation.
-- `cancel-pending` matches the token and the history only in its reads: an
+- `cancel --job-id` matches the token and the history only in its reads: an
   element that started, was requeued and is `PENDING` again when the request
   arrives is cancelled, and shows as `requeued` afterwards. A result holds
   within one life of the controller: the request is on disk with its next state

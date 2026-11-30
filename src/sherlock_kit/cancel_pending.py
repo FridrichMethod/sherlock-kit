@@ -1,4 +1,4 @@
-"""shk cancel-pending: cancel chosen PENDING elements of one own array, matched by slurmctld.
+"""shk cancel --job-id: cancel chosen PENDING elements of one own array, matched by slurmctld.
 
 Read (data/remote/array.sh: scontrol, then sacct), plan each index, dispatch one scancel --ctld of
 N_[LIST] (data/remote/cancel-pending.sh), read again and settle each index. The controller matches
@@ -25,12 +25,14 @@ from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, Outcome, ShkError
 
 if TYPE_CHECKING:
     from sherlock_kit.cli import Context
-    from sherlock_kit.slurm import Reply, Subparsers
+    from sherlock_kit.slurm import Reply
 
 # The scancel series whose --ctld path was read at source, each with its first release read.
 VERSIONS = {(25, 5): 2, (25, 11): 0}
 VERSION = re.compile(r"slurm ([0-9]+)\.([0-9]+)\.([0-9]+)(?:-[0-9]+)?")
 MAX_JOB_ID = 0x03FFFFFF  # for a larger (federated) id scancel silently leaves the --ctld path
+REQUIRED = ("--expect-name", "--expect-token", "--indices", "--pending")  # with --job-id
+OPTIONS = (*REQUIRED, "--never-started", "--dry-run")  # only with --job-id
 NO_INDEX = "4294967294"  # ArrayTaskId of an array record that has no unsplit index left
 INDICES = re.compile(r"[0-9]{1,7}(?:-[0-9]{1,7})?(?:,[0-9]{1,7}(?:-[0-9]{1,7})?)*")
 # ArrayTaskId: a, a-b and a-b:step parts, with the throttle of the array record. A list that
@@ -130,24 +132,39 @@ class Replies:
         return self.declined.get(index)
 
 
-def register(subparsers: Subparsers) -> None:
-    """Add cancel-pending."""
-    parser = subparsers.add_parser(
-        "cancel-pending", help="cancel chosen elements of one own array that are still PENDING"
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the options of cancel --job-id, which misuse() ties to it."""
+    options = parser.add_argument_group("with --job-id (the first four are required)")
+    options.add_argument("--expect-name")
+    options.add_argument("--expect-token", help="Slurm Comment to match")
+    options.add_argument("--indices", metavar="LIST", help="array indices: 3 or 3,5-7")
+    options.add_argument(
+        "--pending", action="store_true", help="only elements that are still PENDING"
     )
-    parser.add_argument("--job-id", required=True, help="the ArrayJobId (N only)")
-    parser.add_argument("--expect-name", required=True)
-    parser.add_argument("--expect-token", required=True, help="Slurm Comment to match")
-    parser.add_argument(
-        "--indices", required=True, metavar="LIST", help="array indices: 3 or 3,5-7"
-    )
-    parser.add_argument(
+    options.add_argument(
         "--never-started",
         action="store_true",
         help="skip elements that started, were requeued or have an unknown history",
     )
-    parser.add_argument("--dry-run", action="store_true", help="read and plan, cancel nothing")
-    parser.set_defaults(handler=cancel_pending)
+    options.add_argument("--dry-run", action="store_true", help="read and plan, cancel nothing")
+
+
+def misuse(args: argparse.Namespace) -> str | None:
+    """What argparse cannot say of cancel: the options that its two forms do not share.
+
+    An option of the other form is never ignored: cancel --name NAME --indices 3 would cancel
+    every live job of NAME.
+    """
+    options = {option: getattr(args, option[2:].replace("-", "_")) for option in OPTIONS}
+    given = [
+        option for option, value in options.items() if value is not None and value is not False
+    ]
+    if args.job_id is None:
+        return f"{', '.join(given)}: only with --job-id" if given else None
+    if args.campaign is not None:
+        return "--campaign: only with --task"
+    missing = [option for option in REQUIRED if option not in given]
+    return f"--job-id also requires {', '.join(missing)}" if missing else None
 
 
 # ---------------------------------------------------------------- indices
@@ -636,8 +653,8 @@ def cancel_pending(args: argparse.Namespace, ctx: Context) -> Outcome:
     unknown = _unknown(
         ctx,
         name,
-        f"--job-id {job} {identity} --indices {compact(unresolved)} --dry-run",
+        f"--job-id {job} {identity} --indices {compact(unresolved)} --pending --dry-run",
         f"no confirmed result for {compact(unresolved)}" + (f": {problem}" if problem else ""),
-        command="cancel-pending",
+        command="cancel",
     )
     return Outcome({**unknown.payload, **report, **tail, "elements": elements}, unknown.code)
