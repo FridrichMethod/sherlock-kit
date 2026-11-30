@@ -31,7 +31,7 @@ shk install-skill --project DIR [--client claude|codex|all] [--rules workstation
 shk occupancy --partition P [--partition P ...]
 shk submit --task T [--campaign C] --script FILE --partition P[,P...] --cpus N [--cpu-thread-budget [N]] --mem SIZE --time DUR
            [--gpus N] [--tasks N] [--array N[%M]] [--constraint X] [--prefer X] [--signal S] [--requeue|--no-requeue]
-           [--after-ok JOBID ...] [--run-dir PATH] [--courtesy-ack] [--resubmit REASON] [--submission-token TOKEN] [--hold] [--dry-run|--preflight]
+           [--after-ok JOBID ...] [--after-corr JOBID ...] [--run-dir PATH] [--courtesy-ack] [--resubmit REASON] [--submission-token TOKEN] [--hold] [--dry-run|--preflight]
 shk resources --partition P [--partition P ...]
               [--summary [--by sku|class ...] [--shape NAME:cpus=N,mem=SIZE[,gpus=N] ...]]
 shk usage --start YYYY-MM-DD [--end YYYY-MM-DD]
@@ -262,6 +262,12 @@ window; when it has one, it keeps that job's `done` or `failed` state and
 - `--after-ok` is repeatable and takes several job ids (`--after-ok 111 222`),
   each a single `N` or `N_TASK`: `shk` writes the `--dependency` string itself,
   so a `,` or `?` list is refused.
+- `--after-corr` (alias `--aftercorr`) takes one or more whole predecessor
+  job IDs and is repeatable. For arrays, each downstream index can start
+  when the same index succeeds in every listed upstream array. Use matching
+  index sets. Slurm treats a non-array predecessor as `afterok`.
+  Both options may be used together. For example, `--array 8 --after-ok 10 --after-corr 20 30` requests `--dependency=afterok:10,aftercorr:20:30`.
+  Slurm stores these dependencies at submission and does not transfer files.
 - `--constraint`, `--prefer` and `--signal` reach `sbatch` unchanged; one that
   is given but empty or whitespace-only (an unset shell variable, for example)
   is refused offline, exit 1 `spec_invalid`.
@@ -1382,7 +1388,7 @@ The reply, after `schema_version` and `ok`:
   release it with `shk release` when ready (on a borrowed partition, releasing
   counts as submitting). For a job that is not held, a successful update can
   reset Reason to None until the scheduler sets it again.
-- The job keeps its job id, its dependencies (`singleton`, `afterok`), its
+- The job keeps its job id, its dependencies (`singleton`, `afterok`, `aftercorr`), its
   begin time, its QOS and its requeue flag.
 - A partition move can lower the job's priority for a while: under
   `AccountingStorageEnforce=limits` without `PriorityFlags=ACCRUE_ALWAYS`, the

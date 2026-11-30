@@ -6,13 +6,13 @@ partition or one without batch jobs (dev), a partition set with a borrowed membe
 (partitions_incompatible), GPUs or requeue its profile forbids, a denylisted
 option (--comment only with a token) or a hetjob separator in the leading #SBATCH block, or a
 borrowed partition without --courtesy-ack; exit 1 (spec_invalid, script_unreadable) for bad
-memory, time, array, --after-ok or --submission-token grammar, a partition named twice in a set,
+memory, time, array, dependency or --submission-token grammar, a partition named twice in a set,
 --hold without a token, an unreadable script or one over 1 MiB, an empty --task or --campaign,
 or an empty or whitespace-only --constraint, --prefer or --signal (the usual cause is an unset
 shell variable). --partition P,P is a set of compatible partitions (listed, taking batch jobs,
 none borrowed), passed to sbatch as given; it requeues by default when a member allows requeue.
 A given --constraint, --prefer or --signal goes to sbatch unchanged (Slurm checks it); an omitted
-one adds nothing to the argv. Each --after-ok value must be one job id, since shk joins them into
+one adds nothing to the argv. Each dependency value must be one job id, since shk joins them into
 its own --dependency string, where a ',' or '?' would add clauses.
 
 A site with an account rule (Marlowe) needs the configuration's account, which is never guessed:
@@ -91,6 +91,7 @@ class Resources:
     after_ok: tuple[str, ...]
     prefer: str | None = None
     partitions: tuple[str, ...] | None = None  # the members of a set; None for one partition
+    after_corr: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -260,6 +261,14 @@ def after_ok(values: list[str]) -> tuple[str, ...]:
     return tuple(values)
 
 
+def after_corr(values: list[str]) -> tuple[str, ...]:
+    """Whole predecessor IDs. Slurm chooses each corresponding element at scheduling time."""
+    for value in values:
+        if not re.fullmatch(r"[1-9][0-9]*", value):
+            raise _invalid(f"--after-corr {value!r}: give one whole job id per value")
+    return tuple(values)
+
+
 def _batch(profile: partitions.Profile) -> partitions.Profile:
     """The profile of a partition that accepts batch jobs; exit 3 batch_not_allowed otherwise."""
     if not profile.batch:
@@ -361,6 +370,7 @@ def resources(
         prefer=optional_text("prefer", args.prefer),
         signal=optional_text("signal", args.signal),
         after_ok=after_ok(args.after_ok),
+        after_corr=after_corr(getattr(args, "after_corr", [])),
         partitions=None if members is None else tuple(member.name for member in members),
     )
 
@@ -407,6 +417,8 @@ def sbatch_argv(
     exported = f",SHK_SUBMISSION_TOKEN={token}" if token is not None else ""
     argv.append(f"--export=ALL,SHK_NAME={name}{exported}")
     dependency = [f"afterok:{':'.join(wanted.after_ok)}"] if wanted.after_ok else []
+    if wanted.after_corr:
+        dependency.append(f"aftercorr:{':'.join(wanted.after_corr)}")
     if wanted.array is None:  # singleton is for single jobs only; arrays have no backstop
         dependency.append("singleton")
     if dependency:
@@ -518,6 +530,8 @@ def build(
         "git": git_state(config.root),
         "created_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
+    if not wanted.after_corr:
+        del document["resources"]["after_corr"]
     if wanted.prefer is None:
         del document["resources"]["prefer"]
     if wanted.partitions is None:

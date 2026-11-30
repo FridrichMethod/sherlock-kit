@@ -2,10 +2,15 @@
 
 ## Unreleased
 
-Live observations of 0.13.0 on Sherlock, written into the guidance, and a new
-recommended install without a pin. No command, option, reply key, exit code,
-remote program or `sbatch` argv changes. Both skills and the guides change; no
-rules file does.
+Submit supports dependencies between corresponding array elements. The
+guidance covers observations of 0.13.0 on Sherlock and recommends an
+unpinned Git dependency in the project environment.
+
+- `shk submit --after-corr JOBID` (alias `--aftercorr`) adds a Slurm
+  `aftercorr` dependency. Supply one or more whole job IDs, or repeat the
+  option. It composes with `--after-ok`: each array element starts when its
+  matching predecessors and the specified successful jobs satisfy both
+  dependencies. The receipt records `resources.after_corr` when used.
 
 - The recommended install is a dependency of the project's own environment
   (venv or Conda) with no tag, branch or commit:
@@ -16,6 +21,7 @@ rules file does.
   (`--force-reinstall --no-deps`: pip keeps the old commit while the version
   number is the same). Existing pins keep working. `CONTRIBUTING.md` says that
   a commit pushed to `main` is released to these projects.
+
 - A real submission of a partition set is observed: one CPU-only job on
   `normal,owners` was accepted, showed the list in `squeue`, `scontrol` and
   `sacct` while pending and `normal` once it ran, and `shk status --task`
@@ -24,12 +30,15 @@ rules file does.
   live". A job of a set that starts in `owners`, a real submission of a set
   with GPUs, an array on a set and the requeued and cancelled cases stay
   unobserved.
+
 - On a node that ran two jobs of the user, an `ssh` session from a login node
   joined the job that had started later. The skill's "Inspecting a running
   job" states this as observed once, in place of "not observed".
+
 - `dev` takes no node request: Sherlock ignores `-w` there with a warning, and
   the run failed without running its script. The skill's "Short work" says
   never to ask for a node on `dev`.
+
 - `docs/validation/observed-slurm.md` records the three observations under
   "A job submitted to a partition set", "The dev partition" and "A node with a
   running job".

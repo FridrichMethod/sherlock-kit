@@ -401,9 +401,10 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    unchanged, which checks them itself; one that is given but empty or
    whitespace-only is refused here (exit 1 `spec_invalid`, for example
    `--constraint must not be empty`), while an omitted one leaves the frozen
-   spec and argv as they are. Each `--after-ok` value (repeatable) must be one
-   job id, `N` or `N_TASK`, because `shk` joins them into its own `--dependency`
-   string, where a `,` or `?` would add clauses. Build the sbatch argv
+   spec and argv as they are. The repeatable dependency options take one ID
+   per value: `--after-ok` accepts `N` or `N_TASK` and `--after-corr` accepts
+   whole job IDs. Each contributes one clause to the comma-separated AND
+   expression. The frozen resources include `after_corr` when requested. Build the sbatch argv
    (explicit name, partition, CPUs, memory, minutes, run directory, log paths,
    `--export=ALL,SHK_NAME=<name>`, `singleton` for single jobs; a submission
    token adds `,SHK_SUBMISSION_TOKEN=<token>` to the export and

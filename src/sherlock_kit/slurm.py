@@ -676,7 +676,16 @@ def _register_submit(subparsers: Subparsers) -> None:
         nargs="+",
         default=[],
         metavar="JOBID",
-        help="start after these jobs complete; repeatable",
+        help="start after all listed jobs complete successfully; repeatable",
+    )
+    parser.add_argument(
+        "--after-corr",
+        "--aftercorr",
+        action="extend",
+        nargs="+",
+        default=[],
+        metavar="JOBID",
+        help="start each array element after the matching element succeeds in all listed jobs; repeatable",
     )
     parser.add_argument("--run-dir", help="default <remote_root>/runs/<name>")
     parser.add_argument(

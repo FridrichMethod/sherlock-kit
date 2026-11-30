@@ -438,6 +438,35 @@ class SubmitFlows(Flow):
         self.assertEqual(list((run / ".shk").iterdir()), [])
         self.assertEqual(self.slurm.calls("sbatch"), [])
 
+    def test_corresponding_and_success_dependencies_reach_sbatch_and_the_receipt(self):
+        code, out = self.submit(
+            "--array",
+            "4%2",
+            "--after-corr",
+            "21",
+            "22",
+            "--aftercorr",
+            "23",
+            "--after-ok",
+            "11",
+            "12_3",
+        )
+        self.assertEqual(code, 0)
+        expected = "--dependency=afterok:11:12_3,aftercorr:21:22:23"
+        argv = self.slurm.calls("sbatch")[0]["argv"]
+        self.assertEqual([v for v in argv if v.startswith("--dependency=")], [expected])
+        staged = json.loads((self.shk_dir() / f"{out['name']}.{out['job_id']}.json").read_bytes())
+        self.assertEqual(staged["resources"]["after_corr"], ["21", "22", "23"])
+        self.assertEqual(staged["resources"]["after_ok"], ["11", "12_3"])
+        self.assertIn(expected, staged["argv"])
+
+    def test_corresponding_dependency_requires_whole_job_ids(self):
+        for value in ("0", "021", "", "21_3", "21,22", "21?22", "afterany:11", "21:22"):
+            with self.subTest(value=value):
+                code, result = self.submit("--dry-run", "--array", "4", "--after-corr", value)
+                self.assertEqual((code, result["error"]), (1, "spec_invalid"))
+        self.assertEqual(self.slurm.calls(), [])
+
     def test_offline_refusals_and_dry_run_make_no_call(self):
         code, out = self.submit("--dry-run", "--array", "4%2")
         self.assertEqual((code, out["action"], out["argv"][4]), (0, "dry_run", "--array=0-3%2"))
