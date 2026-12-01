@@ -276,6 +276,9 @@ window; when it has one, it keeps that job's `done` or `failed` state and
   index sets. Slurm treats a non-array predecessor as `afterok`.
   Both options may be used together. For example, `--array 8 --after-ok 10 --after-corr 20 30` requests `--dependency=afterok:10,aftercorr:20:30`.
   Slurm stores these dependencies at submission and does not transfer files.
+  Observed live: the stored `aftercorr` dependency
+  [between two held arrays](validation/observed-slurm.md#a-held-array-that-waits-for-another);
+  a start that satisfies one is not observed.
 - `--constraint`, `--prefer` and `--signal` reach `sbatch` unchanged; one that
   is given but empty or whitespace-only (an unset shell variable, for example)
   is refused offline, exit 1 `spec_invalid`.
@@ -849,7 +852,7 @@ It supports a `scancel` of Slurm 25.11, and of 25.05 from 25.05.2; every other
 version is refused. A 25.11 client is answered only by a controller of 25.11
 or newer, a 25.05 client by one of 25.05 or newer; the controller's own
 version is not read. It is observed live on Sherlock (25.11.9) for
-[a held array](validation/observed-slurm.md#cancelling-elements-of-a-held-array);
+[held arrays](validation/observed-slurm.md#cancelling-elements-of-a-held-array);
 elements that start during the call were seen only on an
 [isolated cluster](validation/observed-slurm.md#cancelling-array-elements), and
 25.05 was read at the source only.

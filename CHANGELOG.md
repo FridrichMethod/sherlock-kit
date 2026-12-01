@@ -18,7 +18,9 @@ and may change in a later release.
   `aftercorr` dependency. Supply one or more whole job IDs, or repeat the
   option. It composes with `--after-ok`: each array element starts when its
   matching predecessors and the specified successful jobs satisfy both
-  dependencies. The receipt records `resources.after_corr` when used.
+  dependencies. The receipt records `resources.after_corr` when used. Observed
+  on Sherlock: the stored dependency between two held arrays; a start that
+  satisfies one is not observed.
 
 - `shk cancel --job-id N --expect-name NAME --expect-token TOKEN --indices LIST --pending [--never-started] [--dry-run]` cancels the listed elements of
   one own array that are still `PENDING`. The controller matches element, owner,
@@ -29,8 +31,9 @@ and may change in a later release.
   (`never_started`, `started`, `requeued` or `unknown`). It supports Slurm 25.11
   and 25.05 (from 25.05.2) and refuses every other version. `shk cancel --task`
   and `--name` do what they did, and refuse the new options (exit 2).
-  `docs/validation/observed-slurm.md` records a run on a held array on Sherlock
-  under "Cancelling elements of a held array".
+  `docs/validation/observed-slurm.md` records runs on held arrays on Sherlock
+  under "Cancelling elements of a held array", the skip of elements that
+  another array waits for included.
 
 - `hns` is a listed Sherlock partition with the profile and department terms
   of `bioe` and `stat`: GPUs allowed, not preemptible, no requeue, not

@@ -70,9 +70,10 @@ reproduced here;
 - On 2026-12-01, authorized by the owner, a tree after 0.13.0 ran
   `shk cancel --job-id` from a workstation over the control master against a
   6-element array (1 CPU and 1 GB each) on `normal` that stayed held until
-  nothing of it was left; nothing ran.
-  [Cancelling elements of a held array](#cancelling-elements-of-a-held-array)
-  records it.
+  nothing of it was left, and the 0.14.0 candidate did so against two held
+  4-element arrays, one submitted with `--after-corr` on the other; nothing
+  ran. [Cancelling elements of a held array](#cancelling-elements-of-a-held-array)
+  records both.
 - A job pattern that worked: `#!/bin/bash -l`, no `#SBATCH` lines,
   `module load ...`, the toolkit wheel unzipped into `$L_SCRATCH_JOB` and put
   on `PYTHONPATH`, thread variables set to 1, results written into the run
@@ -628,9 +629,42 @@ and a token and never released (`scancel --version` printed `slurm 25.11.9`).
   to no single element.
 - The run directory held only the two provenance files and no Slurm log.
 
+### A held array that waits for another
+
+Two 4-element arrays A and B on `normal`, each submitted with `--array 4`,
+`--hold` and a token and never released; B also with `--after-corr A`, which
+reached `sbatch` as `--dependency=aftercorr:A`. `A_K` and `B_K` are elements.
+
+- One minute after its submission each element of B had a record of its own:
+  B_0, B_1 and B_2 with new job ids, B_3 with the id of B and `ArrayTaskId=3`.
+  All four showed `Dependency=aftercorr:A_*(unfulfilled)`, `Reason=JobHeldUser`
+  and `Priority=0`. A had one record, `ArrayTaskId=0-3` and
+  `Dependency=(null)`. `sacct` had the rows `A_[0-3]` and `B_3` and none of
+  B_0, B_1 and B_2.
+- `--indices 0,1` on A planned both as `skip` (`dependents`), with the reply's
+  `dependents` naming B_0 for 0 and B_1 for 1. Without `--dry-run` the same
+  request was `nothing_dispatched`, exit 0, both `skipped`.
+- `--indices 1` on B: `scancel: Terminating job B_1`, `cancelled` with `reply`
+  `terminating_own_record` and history `never_started`; the second read found
+  its record `CANCELLED`. Its StartTime and EndTime were the time of the
+  request.
+- `--indices 0,1` on A then named B_0 alone in `dependents`, skipped 0 and
+  dispatched 1: `scancel: Terminating job A_[1]`, `cancelled`,
+  `terminating_array_record`. Afterwards A's record had `ArrayTaskId=0,2-3`,
+  and B_0, B_2 and B_3 were `PENDING` with the dependency unchanged.
+- `--indices 0,2-3` on B printed one line per element (`Terminating job B_3`,
+  `B_0`, `B_2`), all `cancelled` with `terminating_own_record`. The same
+  request on A, which had no `dependents` any more, printed
+  `Terminating job A_[0,2-3]`.
+- At the end every record was `CANCELLED`. The accounting rows were `A_[0,2-3]`
+  and `B_3`, `CANCELLED by <uid>` with no start and no node, and there was
+  still none of B_0, B_1 and B_2. `shk status --job-id` reported both arrays
+  `failed`, with 3 and 4 elements `CANCELLED` and 0 CPU seconds. The run
+  directories held only the provenance files and no Slurm log.
+
 Not observed on Sherlock: an element that starts, or is preempted and requeued,
-during the call, one with a record of its own, a lost reply, and a job that
-depends on an element. Those rest on
+during the call, a lost reply, a job whose dependency names one element, and a
+dependency that is satisfied or fails. Those rest on
 [the source and an isolated cluster](#cancelling-array-elements).
 
 ## Array and step identity inside a job
@@ -776,9 +810,11 @@ tests:
   [partition read](#partition-tiers-and-preemption) and two CPU-only will-run
   tests are the evidence for `hns`;
 - `shk cancel --job-id` and `scancel --ctld` on anything but
-  [a held array](#cancelling-elements-of-a-held-array), such as elements that
+  [held arrays](#cancelling-elements-of-a-held-array), such as elements that
   are starting, which rests on
-  [the source and an isolated cluster](#cancelling-array-elements).
+  [the source and an isolated cluster](#cancelling-array-elements);
+- an `--after-corr` dependency that is satisfied or fails: the one observed was
+  [between held arrays](#a-held-array-that-waits-for-another).
 
 PreemptType, `EnforcePartLimits` and the limits of the partition QOS were not
 read either: the [partition read](#partition-tiers-and-preemption) ran
@@ -1350,8 +1386,9 @@ what [job updates in place](#job-updates-in-place) records:
 `shk cancel --job-id` depends on these. Confirmed in the source at the same tag.
 "Seen in the lab" marks what an isolated Slurm 25.11.9 cluster (one controller,
 slurmdbd, three nodes) also showed. Sherlock showed what
-[a held array](#cancelling-elements-of-a-held-array) can show: the request and
-its line per list, the bits that leave the array record and the missing rows.
+[held arrays](#cancelling-elements-of-a-held-array) can show: the request and
+its line per list or per own record, the bits that leave the array record, the
+missing rows and the elements another array waits for.
 
 - `scancel --ctld` sends one request, which the controller filters and executes
   under one job write lock
@@ -1428,7 +1465,9 @@ its line per list, the bits that leave the array record and the missing rows.
   25.11.8 and 25.11.9, apart from an AdminComment argument. When a split (a start or a hold) leaves
   one index in an array record, 25.05 turns that record into the element `N_k`
   with `JobId=N` at once, so its line reads `Terminating job N_k`; 25.11 does so
-  only when that index starts. A controller accepts the protocol of its own
+  only when that index starts. The split of a pending array that waits with
+  `aftercorr` did so at once on 25.11.9
+  ([seen on Sherlock](#a-held-array-that-waits-for-another)). A controller accepts the protocol of its own
   series and of three older ones
   ([`src/common/slurm_protocol_pack.c`, lines 214-222](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/common/slurm_protocol_pack.c#L214)),
   so a 25.11 client is answered only by 25.11 or newer.
