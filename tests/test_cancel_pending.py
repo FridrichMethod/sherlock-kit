@@ -719,6 +719,7 @@ class Cases(Core):
                 ["82", "afterok:50_*(unfulfilled)"],
                 ["83_5", "afterany:50_*(unfulfilled),aftercorr:500_*(unfulfilled)"],
                 ["84_8", "aftercorr:500_*(unfulfilled),aftercorr:50_*(unfulfilled)"],
+                ["85_6", "afterok:50_6(unfulfilled),aftercorr:50_*(unfulfilled)"],
                 ["50_1", "(null)"],
             ]
         )
@@ -727,7 +728,8 @@ class Cases(Core):
             (code, report["results"]), (0, {"skipped": "3-4,6,8", "cancelled": "5,7,9"})
         )
         self.assertEqual(
-            report["dependents"], {"3": ["80"], "4": ["80"], "6": ["81_1"], "8": ["84_8"]}
+            report["dependents"],
+            {"3": ["80"], "4": ["80"], "6": ["81_1", "85_6"], "8": ["84_8"]},
         )
         self.assertEqual(self.settled(report, 3), ("skipped", "dependents", None, "never_started"))
         self.assertEqual(self.dispatched(), [self.request("5,7,9")])

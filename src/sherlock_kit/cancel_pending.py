@@ -328,8 +328,11 @@ def _dependents(lines: list[str], job: str) -> dict[int, list[str]] | None:
         waiting, _, dependency = line.partition(details.SEPARATOR)
         for kind, array, task in DEPENDENCY.findall(dependency):
             index = waiting.partition("_")[2] if (kind, task) == ("aftercorr", "*") else task
-            if array == job and index.isdecimal():
-                found.setdefault(int(index), []).append(waiting)
+            if array != job or not index.isdecimal():
+                continue
+            jobs = found.setdefault(int(index), [])
+            if waiting not in jobs:
+                jobs.append(waiting)
     return found
 
 
