@@ -373,9 +373,10 @@ CPU only `hns` and `owners,bioe,stat,hns`
 ([partition tiers and preemption](validation/observed-slurm.md#partition-tiers-and-preemption)).
 The kit sets no number for `owners,gpu`; Slurm does: every pending task of a
 set that lists `gpu` counts against the submit limits of the gpu partition
-QOS, per user and per account, until it starts. A Sherlock
+QOS, per user and per account, until it starts (Slurm source).
+Sherlock's values are not verified; a
 [101-element preflight](validation/observed-slurm.md#submit-limits-for-a-partition-set)
-was refused on `owners,gpu` and accepted on `owners` alone. Try a list with
+there was refused on `owners,gpu` and accepted on `owners` alone. Try a list with
 `--preflight` first, where a
 rejection is exit 3 rather than the exit 5 of a real submit. Before a real
 submit of a set that lists `gpu`, run the same request with the real

@@ -152,7 +152,8 @@ chooses a request, lowers a floor or ranks GPU models:
   and every `bioe`, `stat` and `hns` node is also an `owners` node.
   The kit sets no number for `owners,gpu`; Slurm does: every pending task of a
   set that lists `gpu` counts against the submit limits of the gpu partition
-  QOS, per user and per account, until it starts. Sherlock
+  QOS, per user and per account, until it starts (Slurm
+  source). Sherlock's values are not verified; it
   [refused a 101-element mixed array in preflight](validation/observed-slurm.md#submit-limits-for-a-partition-set)
   and accepted the same shape on `owners` alone. Before a real submit of a set
   that lists `gpu`, run

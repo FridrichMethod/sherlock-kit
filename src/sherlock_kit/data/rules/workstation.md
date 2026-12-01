@@ -27,7 +27,7 @@ Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are
 - Soft `--prefer`: one tier of compatible L40/A/H and future B/newer GPUs, purely by compute capability, so cross-project. Slurm tries it before the fallback; both must meet all hard requirements. OR is unordered.
 - GPU models are scientifically equivalent and may mix or change on requeue. SKU is provenance, by default no reason for new controls/cohorts/reruns/per-model qualification. Pin inputs/model/seeds/numerical/environment protocol; no bitwise guarantee.
 - Prioritize the earliest start; reduce oversized CPU requests. Before GPU submission compare `--shape` slots (useful threads, measured peak RAM plus headroom) in one fresh `shk resources --partition P --summary --by sku`.
-- On owners, log attempts and prove same-command resume from verified checkpoints. Resume on preemption. Diagnose failed or stalled work and honor explicit budgets.
+- On owners, log attempts, prove same-command resume from verified checkpoints. Requeue restarts the script, not app state. Diagnose stalls; honor explicit budgets.
 - Queue independent ready work concurrently. Report ready/unsubmitted/queued/running/blocked. Favor longer useful resumable bundles to amortize queue/setup within limits/courtesy/budgets.
 - Snapshots do not guarantee starts. Move units only on terminal/nonrestartable proof or durable revocation across requeue. Keep pending/unknown units owned. Never race duplicates.
 

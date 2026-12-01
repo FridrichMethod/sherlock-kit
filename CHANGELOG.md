@@ -46,9 +46,22 @@ and may change in a later release.
   `owners,bioe,stat,hns`. A GPU request and a real submission to `hns` are not
   observed. 0.13.0 answers exit 3 `unknown_partition` to a command that names
   `hns` and reports that anomaly (exit 6) for a job there, so a project whose
-  environments mix versions upgrades all of them before it uses `hns`. The
-  Sherlock site files were re-read on 2026-11-30 and have not changed since the
-  last review.
+  environments mix versions upgrades all of them before it uses `hns`.
+
+- On `owners`, the guidance tells a preemption from a stall and from failed
+  work. A preempted job resumes from verified durable state; repeated
+  interruptions without durable progress and failed work are diagnosed; a
+  cutoff on `SLURM_RESTART_COUNT` applies only if an explicit budget covers
+  scheduler preemptions. This replaces "bounded retries" in the `owners` item
+  of both Sherlock rules files, in the skill and in the campaign guide. The
+  Marlowe bound, where every attempt is billed, is unchanged. The Sherlock site
+  files were re-read on 2026-12-01 and have not changed since the last review.
+
+- Two preflights of one 101-element GPU array on Sherlock, which submitted
+  nothing: `owners,gpu` was refused with `QOSMaxSubmitJobPerUserLimit` and
+  `owners` alone was accepted. `docs/validation/observed-slurm.md` records them
+  under "Submit limits for a partition set"; the skill, the command reference
+  and the campaign guide cite them.
 
 - The recommended install is a dependency of the project's own environment
   (venv or Conda) with no tag, branch or commit:

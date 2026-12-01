@@ -261,6 +261,9 @@ stated elsewhere:
 - in the workstation file, a separate item saying that `owners` jobs must
   checkpoint periodically, which the `owners` profile and the skill state, and
   the "UID/name-scoped" qualifier for `shk cancel`, which has no other scope;
+- in the `owners` item of the GPU scheduling defaults, that a preempted job
+  resumes, which the `owners` profile states, and that failures are diagnosed,
+  which the workstation file's Jobs and the cluster file's Slurm section state;
 - any note on SIGTERM handling: live requeues gave no usable SIGTERM window
   ([observed live](validation/observed-slurm.md#requeue-and-preemption)), and
   the `owners` profile requires scripts to checkpoint and resume instead;

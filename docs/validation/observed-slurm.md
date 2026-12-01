@@ -494,7 +494,8 @@ requested one GPU, two CPUs, 24 GiB and 80 minutes with the same GPU constraint.
 For `owners,gpu`, `sbatch --test-only` refused the request with
 `QOSMaxSubmitJobPerUserLimit`. For `owners` alone it returned 0. Both receipts
 reported `job_submitted: false`. The comparison shows which request passed at
-that time. Current usage affects how many more elements a user can submit.
+that time. Current usage affects how many more elements a user can submit; the
+receipts hold neither the value of the limit nor the tasks already queued.
 
 ## A job submitted to a partition set
 
