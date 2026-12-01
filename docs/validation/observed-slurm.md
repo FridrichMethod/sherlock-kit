@@ -486,6 +486,16 @@ Not observed: a request with GPUs that names `hns`, a real submission to it,
 PreemptType, `EnforcePartLimits`, the QOS limits, and a job of a set that
 starts in `owners`.
 
+### Submit limits for a partition set
+
+Two Sherlock `shk submit --preflight` checks on 2026-12-01 UTC used the same
+101-element array (`--array=0-100`), script and resource request. Each element
+requested one GPU, two CPUs, 24 GiB and 80 minutes with the same GPU constraint.
+For `owners,gpu`, `sbatch --test-only` refused the request with
+`QOSMaxSubmitJobPerUserLimit`. For `owners` alone it returned 0. Both receipts
+reported `job_submitted: false`. The comparison shows which request passed at
+that time. Current usage affects how many more elements a user can submit.
+
 ## A job submitted to a partition set
 
 On 2026-11-28 one CPU-only batch job went to the set `normal,owners` through
@@ -777,10 +787,10 @@ PreemptMode, GraceTime and MaxTime of six partitions.
 Sherlock's `EnforcePartLimits` and `AccountingStorageEnforce` values, its
 job_submit plugin, its partition priority tiers and its associations are not
 determinable from the source. The will-run test of a partition list is
-therefore an attended, read-only check;
-[partition tiers and preemption](#partition-tiers-and-preemption) records four
-and [a job submitted to a partition set](#a-job-submitted-to-a-partition-set)
-a fifth:
+therefore an attended, read-only check.
+See the [partition tests](#partition-tiers-and-preemption), the
+[101-element array comparison](#submit-limits-for-a-partition-set) and the
+[CPU job](#a-job-submitted-to-a-partition-set). For example:
 
 ```sh
 shk submit --task multi-partition-probe --script job.sh --partition gpu,bioe,stat --cpus 1 --mem 2G --time 20m --gpus 1 --preflight
@@ -936,10 +946,11 @@ the lines recorded under [Submission](#submission) and
 ### Jobs submitted to several partitions
 
 `shk submit --partition P,P...` and the partition rules of `shk status`
-depend on these. Observed live is only what
-[a job submitted to a partition set](#a-job-submitted-to-a-partition-set)
-records for one CPU job on `normal,owners`: the list while pending and the run
-partition once started, in `squeue`, `scontrol` and `sacct`. The rest is
+depend on these. One [CPU job](#a-job-submitted-to-a-partition-set)
+showed the list while pending and the run partition once started, in
+`squeue`, `scontrol` and `sacct`. Two
+[will-run tests](#submit-limits-for-a-partition-set) compared submit-limit
+enforcement on `owners,gpu` and `owners`. The rest is
 confirmed in the source at the same tag, or inferred from it where a statement
 says so:
 
@@ -1099,9 +1110,10 @@ says so:
   branch
   ([`src/slurmctld/proc_req.c`, lines 2476-2485](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/proc_req.c#L2476);
   [`src/slurmctld/job_mgr.c`, lines 4202-4205](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L4202)).
-  The one live case of a list refused for one member's policy is the update
-  to `normal,bigmem` under [job updates in place](#job-updates-in-place):
-  `Job violates accounting/QOS policy`.
+  The [paired will-run tests](#submit-limits-for-a-partition-set) observed a
+  per-user submit refusal for `owners,gpu` and acceptance for `owners`. A live
+  update to `normal,bigmem` also returned `Job violates accounting/QOS policy`
+  ([job updates in place](#job-updates-in-place)).
 
 ### Node records and GPU models
 

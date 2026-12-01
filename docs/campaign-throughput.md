@@ -99,8 +99,13 @@ unchanged. Prove same-command, idempotent checkpoint/resume before owners, alone
 or in a set: a set with `owners` is preemptible and requeues by default, so its
 script needs the same-command resume that `owners` needs even when the attempt
 starts on another member. Slurm requeue does not implement application
-recovery. Do not depend on receiving a usable preemption signal before saving
-progress.
+recovery. Save progress periodically in case the scheduler interrupts the job
+without a usable signal. On restart, verify the durable checkpoint or completed
+units and resume the unfinished work. Record each preemption. Apply a cutoff to
+`SLURM_RESTART_COUNT` only if the campaign explicitly limits all restarts,
+including scheduler preemptions. Use checkpoint advancement or newly verified
+units to detect repeated stalls. Diagnose technical failures before retrying
+and honor any explicit attempt, walltime or cost budget.
 
 A set that names `bioe`, `stat` or `hns` is sized for the department partition,
 not for `owners`. A job that names any of them, alone or in a set, falls under
@@ -147,8 +152,10 @@ chooses a request, lowers a floor or ranks GPU models:
   and every `bioe`, `stat` and `hns` node is also an `owners` node.
   The kit sets no number for `owners,gpu`; Slurm does: every pending task of a
   set that lists `gpu` counts against the submit limits of the gpu partition
-  QOS, per user and per account, until it starts (Slurm source; Sherlock's
-  values are not verified). Before a real submit of a set that lists `gpu`, run
+  QOS, per user and per account, until it starts. Sherlock
+  [refused a 101-element mixed array in preflight](validation/observed-slurm.md#submit-limits-for-a-partition-set)
+  and accepted the same shape on `owners` alone. Before a real submit of a set
+  that lists `gpu`, run
   the same request with the real `--array` under `--preflight`, and send work
   beyond what gpu admits to `owners` alone. A rejection is exit 3 under
   `--preflight` and exit 5 on a real submit. Sherlock refused an update to
@@ -233,8 +240,10 @@ Record the following before dispatch:
 - An authorized target of unique live remote bundles and local workers, distinct
   from the hard campaign cap and smaller pilot cap. Count pending, held, running,
   unknown and auto-requeue-pending jobs as reserved slots until Slurm evidence permits release; a
-  changed source hash does not create capacity or release an old owner. Set
-  bounded technical retry and no-progress requeue budgets.
+  changed source hash does not create capacity or release an old owner. Record
+  how to detect repeated technical failures or interruptions without durable
+  progress, and when they require diagnosis. Apply any authorized retry budget
+  to the attempts it covers.
 
 Define an admission lane by the compatibility facts that matter: model and
 checkpoint, frozen source and runtime, numerical configuration, required input

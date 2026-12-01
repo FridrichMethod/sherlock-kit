@@ -1,6 +1,6 @@
 ## Sherlock from this workstation
 
-Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are requirements. At session start and after compaction, run `shk doctor`, then read it and the task's topic files beside it over the master: `ssh -oBatchMode=yes -oProxyCommand=false sherlock-plain cat /etc/agents/AGENTS.md`. Never authenticate. Keep this in handoffs; memory is no substitute; never filter reminders. Reviewed 2026-11-30.
+Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are requirements. At session start and after compaction, run `shk doctor`, then read it and the task's topic files beside it over the master: `ssh -oBatchMode=yes -oProxyCommand=false sherlock-plain cat /etc/agents/AGENTS.md`. Never authenticate. Keep this in handoffs; memory is no substitute; never filter reminders. Reviewed 2026-12-01.
 
 ### Connection
 - Use `shk` or bounded noninteractive OpenSSH over the user's masters: `sherlock-plain` for light commands, small pure-Python installs and checks of seconds, `sherlock-dtn` for transfers. Heavy work, compiling, heavy installs and tests beyond seconds run in jobs: quick ones as one attended `dev` run, never detached or looped, else `shk submit`.
@@ -27,7 +27,7 @@ Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are
 - Soft `--prefer`: one tier of compatible L40/A/H and future B/newer GPUs, purely by compute capability, so cross-project. Slurm tries it before the fallback; both must meet all hard requirements. OR is unordered.
 - GPU models are scientifically equivalent and may mix or change on requeue. SKU is provenance, by default no reason for new controls/cohorts/reruns/per-model qualification. Pin inputs/model/seeds/numerical/environment protocol; no bitwise guarantee.
 - Prioritize the earliest start; reduce oversized CPU requests. Before GPU submission compare `--shape` slots (useful threads, measured peak RAM plus headroom) in one fresh `shk resources --partition P --summary --by sku`.
-- Owners needs proven same-command resume with durable checkpoints, verified units, attempt logs and bounded retries. Requeue restarts the script, not app state.
+- On owners, log attempts and prove same-command resume from verified checkpoints. Resume on preemption. Diagnose failed or stalled work and honor explicit budgets.
 - Queue independent ready work concurrently. Report ready/unsubmitted/queued/running/blocked. Favor longer useful resumable bundles to amortize queue/setup within limits/courtesy/budgets.
 - Snapshots do not guarantee starts. Move units only on terminal/nonrestartable proof or durable revocation across requeue. Keep pending/unknown units owned. Never race duplicates.
 

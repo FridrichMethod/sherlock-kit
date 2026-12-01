@@ -12,7 +12,7 @@ recommended practice.
 
 The rules follow Sherlock's agent instructions, `/etc/agents/AGENTS.md` and the
 four topic files beside it, as last modified on the dates below. Both rules
-files carry `Reviewed 2026-11-30`, the date of their last comparison with those
+files carry `Reviewed 2026-12-01`, the date of their last comparison with those
 files; `tests/test_release_metadata.py` pins that date.
 
 | File | Last modified | Topics |
@@ -405,6 +405,11 @@ node. Only the memory, kernel and dtype requirements that
 have real evidence are kept, beside the site rules; RTX_2080Ti and Pascal-era
 GPUs are avoided by default, and real architecture needs still narrow the
 choice.
+
+On `owners`, the caller logs preemptions and resumes from verified durable
+progress. Repeated interruptions without progress or diagnosed worker failures
+can require different recovery measures. The caller applies any explicit
+attempt or cost budget to the attempts it covers.
 
 GPU models are scientifically equivalent: they may be mixed, and a job may get
 another model after a requeue. The model alone is no reason for new controls,
