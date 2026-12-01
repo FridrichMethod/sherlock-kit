@@ -30,8 +30,8 @@ drives Stanford's Marlowe cluster the same way ([Marlowe](#marlowe)).
   `shk` keeps no local state, cache or ledger.
 - **Safe to retry.** A live task is never submitted twice, a finished one only
   with `--resubmit REASON`, and a mutation whose result cannot be proven is
-  reported as outcome unknown (exit 5) together with the `shk status` command
-  that settles it.
+  reported as outcome unknown (exit 5) together with the `shk` command to run
+  next.
 - **Never logs in.** `shk` rides the OpenSSH control masters you open yourself
   and never handles credentials.
 - **Verified transfers.** `pull` fetches only the files that the job's
@@ -195,7 +195,7 @@ how `shk` finds the task in Slurm.
 | Jobs | `shk submit` | Submit one logical task: offline `--dry-run`, Slurm's verdict with `--preflight` |
 | | `shk status` | State, anomalies and cost of tasks from one `squeue` and one `sacct` call |
 | | `shk wait` | Repeat the status read, at least 60 s apart and bounded by `--timeout`, until the tasks settle or one fails; one reply at the end |
-| | `shk cancel` | Cancel the live jobs of one task or name |
+| | `shk cancel` | Cancel the live jobs of one task or name, or with `--job-id` chosen elements of one own array that are still PENDING, matched by the controller, with a result per element |
 | | `shk release` | Release an identity-verified user hold |
 | | `shk update` | Change one field of an identity-verified job in place: a shorter time limit, the partition or the features while it pends, or an array's throttle |
 | Capacity | `shk occupancy` | Running and pending jobs per user; required before borrowed partitions |
@@ -221,7 +221,7 @@ and the exit codes:
 | 2 | usage error |
 | 3 | refused, and nothing was submitted, cancelled, released, requeued or updated |
 | 4 | SSH transport or master check unavailable |
-| 5 | outcome unknown after a dispatched mutation: run the `shk status` command in the reply's `next` |
+| 5 | outcome unknown after a dispatched mutation: run the `shk` command in the reply's `next` |
 | 6 | status ok, but the newest job of a requested name has an anomaly |
 
 ## For agents

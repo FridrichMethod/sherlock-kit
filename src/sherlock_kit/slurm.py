@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-from sherlock_kit import control, details, node_resources, partitions, sites, spec
+from sherlock_kit import cancel_pending, control, details, node_resources, partitions, sites, spec
 from sherlock_kit import executor as executors
 from sherlock_kit.errors import (
     EXIT_ANOMALY,
@@ -765,12 +765,17 @@ def _register_status(subparsers: Subparsers) -> None:
 
 
 def _register_cancel(subparsers: Subparsers) -> None:
-    parser = subparsers.add_parser("cancel", help="scancel verified own live jobs of one task/name")
+    parser = subparsers.add_parser(
+        "cancel",
+        help="scancel verified own live jobs of one task/name, or chosen PENDING array elements",
+    )
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--task")
     which.add_argument("--name")
-    parser.add_argument("--campaign", default="default")
-    parser.set_defaults(handler=cancel)
+    which.add_argument("--job-id", help="an ArrayJobId (N only): cancel chosen PENDING elements")
+    parser.add_argument("--campaign", help="with --task (default: default)")
+    cancel_pending.add_arguments(parser)
+    parser.set_defaults(handler=cancel, usage_error=parser.error)
 
 
 def _register_occupancy(subparsers: Subparsers) -> None:
@@ -782,7 +787,7 @@ def _register_occupancy(subparsers: Subparsers) -> None:
 
 
 def register(subparsers: Subparsers) -> None:
-    """Add submit, status, cancel and occupancy, then resources, release and requeue."""
+    """Add submit, status, cancel and occupancy, then resources and control."""
     _register_submit(subparsers)
     _register_status(subparsers)
     _register_cancel(subparsers)
@@ -865,20 +870,22 @@ def _mutate(
     return Reply(marker, value, lines)
 
 
-def _unknown(ctx: Context, name: str, selector: str, detail: str) -> Outcome:
-    """Exit 5: the mutation may or may not have happened; only a later status can tell."""
+def _unknown(
+    ctx: Context, name: str, selector: str, detail: str, command: str = "status"
+) -> Outcome:
+    """Exit 5: the mutation may or may not have happened; only a later read can tell."""
     later = _iso(ctx.clock() + CADENCE)
     project_dir = ctx.config.root if ctx.config else None
     if project_dir is None:
         project_dir = Path(ctx.project_dir or ctx.cwd or Path.cwd()).expanduser().resolve()
-    command = shlex.join([
+    prefix = shlex.join([
         "shk",
         "--project-dir",
         str(project_dir),
         *sites.selector(ctx.site),
         "--executor",
         ctx.executor().kind,
-        "status",
+        command,
     ])
     return Outcome(
         {
@@ -886,7 +893,7 @@ def _unknown(ctx: Context, name: str, selector: str, detail: str) -> Outcome:
             "action": "unknown",
             "name": name,
             "detail": detail,
-            "next": f"{command} {selector} (not before {later})",
+            "next": f"{prefix} {selector} (not before {later})",
         },
         EXIT_UNKNOWN,
     )
@@ -1124,10 +1131,15 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
 
 
 def cancel(args: argparse.Namespace, ctx: Context) -> Outcome:
-    """`shk cancel`: scancel the live jobs of one name (one mutation)."""
+    """`shk cancel`: scancel the live jobs of one name, or chosen elements (one mutation)."""
+    if problem := cancel_pending.misuse(args):
+        args.usage_error(problem)  # exit 2
+    if args.job_id is not None:
+        return cancel_pending.cancel_pending(args, ctx)
     if args.task is not None:
-        name = _task_name(ctx, args.campaign, args.task)
-        selector = _task_selector(args.task, args.campaign)
+        campaign = "default" if args.campaign is None else args.campaign
+        name = _task_name(ctx, campaign, args.task)
+        selector = _task_selector(args.task, campaign)
     else:
         name = _checked_name(args.name)
         selector = f"--name {name}"

@@ -14,6 +14,7 @@ change with demand:
   executor for an already selected site and never selects a site. Sherlock: a login node
   (^sh\d+-ln\d+$), SLURM_CLUSTER_NAME=sherlock, or an sh<N>- node inside a job. Marlowe: its
   Slurm configuration file exists here (hostnames and ClusterName are vendor defaults there);
+- cluster: the Slurm ClusterName, as accounting prints it in every row of the cluster;
 - the site instructions file that doctor checks, or None;
 - whether submit runs sbatch --test-only before staging;
 - the packaged partition table, the rules files by kind and the skill name;
@@ -56,6 +57,7 @@ class Site:
     slurm: SlurmEnvironment | None
     account: re.Pattern[str] | None
     on_cluster: Callable[[str, Mapping[str, str]], bool]
+    cluster: str
     instructions: str | None
     test_before_submit: bool
     partitions: str
@@ -94,6 +96,7 @@ SHERLOCK = Site(
     slurm=None,
     account=None,
     on_cluster=_on_sherlock,
+    cluster="sherlock",
     instructions="/etc/agents/AGENTS.md",
     test_before_submit=False,
     partitions="partitions.json",
@@ -110,6 +113,7 @@ MARLOWE = Site(
     slurm=MARLOWE_SLURM,
     account=re.compile(r"marlowe-[a-z]+[0-9]+"),
     on_cluster=_on_marlowe,
+    cluster="slurm",
     instructions=None,
     test_before_submit=True,
     partitions="partitions-marlowe.json",

@@ -671,6 +671,9 @@ class StatusCancelOccupancyFlows(Flow):
         states = {job["name"]: job["tasks"][0][-1]["state"] for job in self.slurm.state()["jobs"]}
         self.assertEqual(states, {out["name"]: "CANCELLED", other["name"]: "PENDING"})
         self.assertEqual(self.shk("cancel", "--name", out["name"])[1]["action"], "nothing_live")
+        code, elsewhere = self.shk("cancel", "--task", "keep", "--campaign", "other")
+        self.assertEqual((code, elsewhere["action"]), (0, "nothing_live"))
+        self.assertEqual(elsewhere["name"], spec.job_name("demo", "other", "keep"))
         self.knobs(FAKE_SCANCEL_RC="1")
         code, unknown = self.shk("cancel", "--task", "keep")
         self.assertEqual((code, unknown["action"]), (5, "unknown"))
@@ -687,6 +690,8 @@ class StatusCancelOccupancyFlows(Flow):
                     (code, out["error"], out["message"]),
                     (1, "spec_invalid", "--task must not be empty"),
                 )
+                code, out = self.shk("cancel", "--task", "keep", "--campaign", "")
+                self.assertEqual((code, out["message"]), (1, "--campaign must not be empty"))
         self.assertEqual((fake.calls(), self.slurm.calls()), ([], []))
 
     def test_occupancy_works_without_a_config(self):
