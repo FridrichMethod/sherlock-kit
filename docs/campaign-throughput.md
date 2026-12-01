@@ -106,9 +106,8 @@ A set that names `bioe`, `stat` or `hns` is sized for the department partition,
 not for `owners`. A job that names any of them, alone or in a set, falls under
 their courtesy text: respect fairshare, leave room for other department users
 and run few GPUs there (the courtesy text of stat and hns refers to bioe's).
-`bioe` and `stat` are small: 20 GPUs in `bioe` and 8 in `stat`
-([observed 2026-11-25](validation/observed-slurm.md#partition-tiers-and-preemption));
-the GPUs of `hns` are [not observed](validation/observed-slurm.md#not-observed-live).
+All three are small for GPUs: 20 in `bioe`, 8 in `stat` and 12 in `hns`, on 3
+of its 95 nodes ([observed](validation/observed-slurm.md#partition-tiers-and-preemption)).
 Read `shk occupancy --partition bioe --partition stat --partition hns` first:
 your own `running_gpus` per partition is what the department loses;
 `pending_jobs` counts records, so a pending array is one record and a pending
@@ -139,14 +138,13 @@ chooses a request, lowers a floor or ranks GPU models:
   set without such a member is exit 3 `requeue_not_allowed`. A requeued job
   keeps its whole list and can start on another member and another GPU model
   (Slurm source, not observed live). The members of a pending set are tried
-  `bioe` and `stat` first, then gpu, then owners. A record waiting in
-  `bioe` or `stat` can preempt `owners` jobs on that department's nodes, your
+  department partitions first, then gpu, then owners. A record waiting in
+  `bioe`, `stat` or `hns` can preempt `owners` jobs on that department's nodes, your
   own included (Slurm has no same-user exemption: source-confirmed; such a
   preemption is not observed). The tiers and nodes behind both were
-  [observed on 2026-11-25](validation/observed-slurm.md#partition-tiers-and-preemption):
-  PriorityTier 1000 for `bioe` and `stat`, 10 for `gpu`, 1 for `owners`, and
-  every `bioe` and `stat` node is also an `owners` node. `hns` was not part of
-  that read, so its place in the order and its node overlap are not observed.
+  [observed](validation/observed-slurm.md#partition-tiers-and-preemption):
+  PriorityTier 1000 for `bioe`, `stat` and `hns`, 10 for `gpu`, 1 for `owners`,
+  and every `bioe`, `stat` and `hns` node is also an `owners` node.
   The kit sets no number for `owners,gpu`; Slurm does: every pending task of a
   set that lists `gpu` counts against the submit limits of the gpu partition
   QOS, per user and per account, until it starts (Slurm source; Sherlock's

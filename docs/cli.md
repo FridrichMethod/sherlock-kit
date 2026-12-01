@@ -368,7 +368,8 @@ Sherlock accepts a list depends on site settings that the source does not
 determine, and association or QOS limits of any member can reject it:
 Sherlock refused one list for one member's policy (the `normal,bigmem` move in
 [job updates in place](validation/observed-slurm.md#job-updates-in-place)),
-and its will-run test accepted `owners,gpu` and `owners,gpu,bioe,stat`
+and its will-run test accepted `owners,gpu` and `owners,gpu,bioe,stat`, and
+CPU only `hns` and `owners,bioe,stat,hns`
 ([partition tiers and preemption](validation/observed-slurm.md#partition-tiers-and-preemption)).
 The kit sets no number for `owners,gpu`; Slurm does: every pending task of a
 set that lists `gpu` counts against the submit limits of the gpu partition

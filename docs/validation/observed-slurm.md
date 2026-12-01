@@ -47,6 +47,12 @@ reproduced here;
   workstation over the control master and created no job;
   [partition tiers and preemption](#partition-tiers-and-preemption) records
   them.
+- On 2026-11-30, one ssh call that ran `sh_part`, `scontrol show partition`
+  for `hns`, `bioe`, `stat`, `owners` and `gpu` and `sinfo -p hns`, and two
+  CPU-only `shk submit --preflight` will-run tests, authorized by the owner,
+  ran from a workstation over the control master and created no job;
+  [partition tiers and preemption](#partition-tiers-and-preemption) records
+  them.
 - On 2026-11-27, one CPU-only run on `dev`, authorized by the owner, held
   1 CPU and 1 GB on one node for three minutes while two `ssh` calls from a
   workstation reached that node through a login node, over the control
@@ -102,8 +108,8 @@ reproduced here;
 - When the 0.3.0 partition profiles were written, `sh_part` in a login shell
   listed exactly these usable partitions for the observing account: public
   `normal`, `bigmem`, `gpu`, `dev`, `service`; group `stat`, `bioe`, `btrippe`,
-  `possu`; and `owners`. `partitions.json` profiles each of them, and also
-  `hns`, which the owner reports as usable (2026-11-30).
+  `possu`; and `owners`. On 2026-11-30 it listed `hns` as well.
+  `partitions.json` profiles each of them.
 - `shk doctor --remote` dialled once over the running master with the
   `-oProxyCommand=false` prefix and found `sbatch`, `squeue`, `sacct`,
   `sha256sum` and a readable `/etc/agents/AGENTS.md` on `sh02-ln04` (verified
@@ -409,9 +415,11 @@ exceeds the job's memory; `ssh` from one compute node to another; and
 ## Partition tiers and preemption
 
 Read on 2026-11-25 from a workstation over the control master, with
-`scontrol show partition` for `owners`, `gpu`, `bioe`, `stat` and `normal`; no
-job was created. `scontrol show config` and `sacctmgr show qos` were not run:
-site rule 9 says not to probe system configuration, and `slurm.md` names
+`scontrol show partition` for `owners`, `gpu`, `bioe`, `stat` and `normal`, and
+on 2026-11-30 for `hns`, `bioe`, `stat`, `owners` and `gpu`, with `sh_part` and
+`sinfo -p hns`; no job was created. The values of the four partitions read on
+both dates were the same. `scontrol show config` and `sacctmgr show qos` were
+not run: site rule 9 says not to probe system configuration, and `slurm.md` names
 `sh_part`, `sinfo` and `scontrol show partition` as the discovery commands.
 
 | Partition | PriorityTier | PreemptMode | GraceTime | MaxTime | QoS | Nodes | GPUs | Nodes also in `owners` |
@@ -420,34 +428,39 @@ site rule 9 says not to probe system configuration, and `slurm.md` names
 | `gpu` | 10 | OFF | 0 | 2-00:00:00 | gpu | 49 | 200 | 0 of 49 |
 | `bioe` | 1000 | OFF | 0 | 7-00:00:00 | owner | 5 | 20 | 5 of 5 |
 | `stat` | 1000 | OFF | 0 | 7-00:00:00 | owner | 6 | 8 | 6 of 6 |
+| `hns` | 1000 | OFF | 0 | 7-00:00:00 | owner | 95 | 12 | 95 of 95 |
 | `normal` | 10 | OFF | 0 | 7-00:00:00 | N/A | 267 | 0 | 0 of 267 |
 
 GPUs are the partition's GPU TRES. AllowQos is `normal,system` for `owners`
-and `gpu`, `normal,high_p,system` for `bioe` and `stat`, and
-`normal,long,system` for `normal`. TRESBillingWeights are the same on all five
-(`CPU=1,Mem=0.25G,GRES/gpu=15.0`).
+and `gpu`, `normal,high_p,system` for `bioe`, `stat` and `hns`, and
+`normal,long,system` for `normal`. TRESBillingWeights are the same on all six
+(`CPU=1,Mem=0.25G,GRES/gpu=15.0`). MaxMemPerCPU is 25600 on `hns` and 8000 on
+`bioe` and `stat`. The 12 GPUs of `hns` sit on 3 of its 95 nodes (two nodes
+with four L40S 48 GB each, one with four H100 SXM5 80 GB); the other 92 report
+no GPU.
 
 What follows for a partition set, with the Slurm source facts under
 [jobs submitted to several partitions](#jobs-submitted-to-several-partitions):
 
-- The members of a pending set are tried in this order: `bioe` and `stat`
-  (tier 1000), then `gpu` and `normal` (tier 10), then `owners` (tier 1).
+- The members of a pending set are tried in this order: `bioe`, `stat` and
+  `hns` (tier 1000), then `gpu` and `normal` (tier 10), then `owners` (tier 1).
 - Only `owners` is preemptible, and it is requeued with no grace time. A job
-  of a set that starts in `gpu`, `bioe`, `stat` or `normal` is not
+  of a set that starts in `gpu`, `bioe`, `stat`, `hns` or `normal` is not
   preemptible there, under the partition-tier preemption that these values
   describe (PreemptType was not read).
 - `gpu` and `normal` share no node with `owners`, so a record pending in `gpu`
-  or `normal` cannot preempt an `owners` job. Every `bioe` and `stat` node is
-  also an `owners` node, so a record pending in `bioe` or `stat` can preempt
-  `owners` jobs on those 5 and 6 nodes, the caller's own included: Slurm has
+  or `normal` cannot preempt an `owners` job. Every `bioe`, `stat` and `hns`
+  node is also an `owners` node, so a record pending in one of them can preempt
+  `owners` jobs on those 5, 6 and 95 nodes, the caller's own included: Slurm has
   no same-user exemption (source-confirmed). Such a preemption is not
   observed.
-- `owners` and `gpu` stop at 2 days; `bioe`, `stat` and `normal` allow 7. A
-  set that mixes them with `--time` above 2 days is rejected whole or loses
+- `owners` and `gpu` stop at 2 days; `bioe`, `stat`, `hns` and `normal` allow
+  7 days. A set that mixes them with `--time` above 2 days is rejected whole or loses
   `owners` and `gpu`, depending on `EnforcePartLimits`, which was not read.
-- The department partitions are small: 20 GPUs in `bioe`, 8 in `stat`.
+- The department partitions are small for GPUs: 20 in `bioe`, 8 in `stat`, 12
+  in `hns`.
 
-Two will-run tests followed on the same day: `shk submit --preflight`
+Two will-run tests followed on 2026-11-25: `shk submit --preflight`
 (`sbatch --test-only`) with `--cpus 1 --mem 2G --time 20m --gpus 1`. Neither
 created a job. Both carried `--requeue --open-mode=append`, the default of a
 set with `owners`, and both returned 0:
@@ -464,8 +477,14 @@ the earliest start: the set with `bioe` got the later estimate. The will-run
 test of that set names one job that the request would preempt on a `bioe`
 node; whose job it is was not read.
 
-Not observed: PreemptType, `EnforcePartLimits`, the QOS limits, and a job of a
-set that starts in `owners`.
+On 2026-11-30 two more, CPU only (`--cpus 1 --mem 1G --time 20m`, no GPU),
+returned 0 and created no job: `hns` alone with `--no-requeue`, estimated
+on an `hns` node, and `owners,bioe,stat,hns` with `--requeue`, estimated on a
+`stat` node. Sherlock's creation-time checks accept `hns` in both forms.
+
+Not observed: a request with GPUs that names `hns`, a real submission to it,
+PreemptType, `EnforcePartLimits`, the QOS limits, and a job of a set that
+starts in `owners`.
 
 ## A job submitted to a partition set
 
@@ -739,14 +758,12 @@ tests:
   live `REQUEUED` attempts under
   [requeue and preemption](#requeue-and-preemption) came from
   `scontrol requeue`, by hand and through `shk requeue --self`;
-- a record pending in `bioe` or `stat` that preempts `owners` jobs, the
+- a record pending in `bioe`, `stat` or `hns` that preempts `owners` jobs, the
   caller's own included;
-- anything about `hns`: that `sh_part` lists it for the observing account, its
-  GPUs, its PriorityTier, PreemptMode, MaxTime and AllowQos, its nodes and
-  whether they are `owners` nodes, and a will-run test or a submission that
-  names it. Its profile (GPUs allowed, not preemptible, no requeue, not
-  borrowed) follows the owner's statement that it is a department partition
-  like `bioe` and `stat`;
+- a submission that names `hns`, a request with GPUs there and the GPU node
+  features in a constraint: the
+  [partition read](#partition-tiers-and-preemption) and two CPU-only will-run
+  tests are the evidence for `hns`;
 - `shk cancel --job-id` and `scancel --ctld` on anything but
   [a held array](#cancelling-elements-of-a-held-array), such as elements that
   are starting, which rests on
@@ -755,15 +772,15 @@ tests:
 PreemptType, `EnforcePartLimits` and the limits of the partition QOS were not
 read either: the [partition read](#partition-tiers-and-preemption) ran
 `scontrol show partition` only (site rule 9), and it shows the priority tiers,
-PreemptMode, GraceTime and MaxTime of five partitions.
+PreemptMode, GraceTime and MaxTime of six partitions.
 
 Sherlock's `EnforcePartLimits` and `AccountingStorageEnforce` values, its
 job_submit plugin, its partition priority tiers and its associations are not
 determinable from the source. The will-run test of a partition list is
 therefore an attended, read-only check;
-[partition tiers and preemption](#partition-tiers-and-preemption) records two
+[partition tiers and preemption](#partition-tiers-and-preemption) records four
 and [a job submitted to a partition set](#a-job-submitted-to-a-partition-set)
-a third:
+a fifth:
 
 ```sh
 shk submit --task multi-partition-probe --script job.sh --partition gpu,bioe,stat --cpus 1 --mem 2G --time 20m --gpus 1 --preflight

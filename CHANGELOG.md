@@ -34,8 +34,11 @@ environment.
   that runs there. In the rules, neighboring profiles with the same flags and
   text share one bullet ("`stat`, `hns`"). The skill, the command reference and
   the campaign guide name all three department partitions in the occupancy
-  read. Whether `hns` has GPUs, its tier, its limits and its nodes are not
-  observed, and the observation guide says so. The Sherlock site files were
+  read. Observed on Sherlock: 12 GPUs on 3 of the 95 `hns` nodes, the tier,
+  PreemptMode and MaxTime of `bioe` and `stat`, and every `hns` node also in
+  `owners`; two CPU-only `--preflight` tests accepted `hns` and
+  `owners,bioe,stat,hns`. A GPU request and a real submission to `hns` are not
+  observed. The Sherlock site files were
   re-read on 2026-11-30 and have not changed since the last review.
 
 - The recommended install is a dependency of the project's own environment
