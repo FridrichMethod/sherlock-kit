@@ -1,10 +1,10 @@
 ## Sherlock: agent running on Sherlock
 
-At session start and after compaction, read `/etc/agents/AGENTS.md` and the relevant topic files beside it. They take precedence; only numbered rules are mandatory. Keep this in handoffs; memory is no substitute; never filter reminders. Reviewed 2026-11-27.
+At session start and after compaction, read `/etc/agents/AGENTS.md` and the relevant topic files beside it. They take precedence; only numbered rules are mandatory. Keep this in handoffs; memory is no substitute; never filter reminders. Reviewed 2026-11-30.
 
 ### Where you are
 - `hostname`/`$SLURM_JOB_ID`: login names contain `-ln`, no job id. Use allocations fully; prefer agents there.
-- Codex sandbox failure is expected: request per-command approval, never disable it. Honor Claude's managed restrictions/confirmations. No authentication/MFA/limit/permission bypass, relays, reverse shells, alternate login services, unattended tunnels or stored second factors; never share credentials/sessions (account termination). No SSH server, even attended or inside a job/container (suspension).
+- Codex sandbox failure is expected: request per-command approval, never disable it. Honor Claude's managed restrictions/confirmations. No authentication/MFA/limit/permission bypass, relays, reverse shells, alternate login services, unattended tunnels or stored second factors; never share credentials/sessions (account termination). No SSH server, even attended or in a job/container (suspension).
 - Do not contact support. Stop affected work if infrastructure seems broken; draft symptoms/host/time/job id for the user. Slurm timeout: retry once after a minute, then stop.
 
 ### Filesystems
@@ -21,7 +21,7 @@ At session start and after compaction, read `/etc/agents/AGENTS.md` and the rele
 ### Slurm
 - Use local shk, explicit resources/profiles, no `--account`/`--exclude`; change pending jobs/array throttles only with `shk update`, never raw `scontrol update`. Discover limits/features. Aggregate short tasks: 10+ useful minutes per job, no padding. Diagnose failures; no pending duplicates. Exit 5: obey `next` time; exit 6: stop/report.
 - To be woken, run one bounded `shk wait --task T --timeout DUR` in the attended session's background, never detached; act on `wait.outcome`. Otherwise check only when needed, at least 60 s apart, ideally 10+ min; no watch/polling loops; prefer dependencies.
-- Bounded deterministic controllers may use `shk --executor local` inside allocations; never schedule or re-prompt agent/LLM sessions. Never submit GPU work while developing/testing sherlock-kit.
+- Bounded deterministic controllers may use `shk --executor local` in allocations; never schedule or re-prompt agent/LLM sessions. Never submit GPU work while developing/testing sherlock-kit.
 - Cancel exact verified own jobs and explain why. Ask for unclear scope/ownership, unrelated/broad cancellation or material irreversible loss. Never cancel all user jobs or kill compute processes instead; inspect only own processes. Own running job: bounded light `ssh` to its node from a login node, no loops.
 
 ### GPU scheduling defaults
@@ -42,6 +42,6 @@ At session start and after compaction, read `/etc/agents/AGENTS.md` and the rele
 - `gpu`: preemptible=no, requeue=no, borrowed=no, gpus=yes. Public GPU partition: few GPUs, long queue, never preempted. Follow Sherlock's own per-user GPU limits.
 - `owners`: preemptible=yes, requeue=yes, borrowed=no, gpus=yes. Slurm requeues preempted jobs; scripts must checkpoint and resume. No cap.
 - `bioe`: preemptible=no, requeue=no, borrowed=no, gpus=yes. Department GPU partition: respect fairshare and leave room for other department users: after `shk occupancy`, run few GPUs here, alone or in a set.
-- `stat`: preemptible=no, requeue=no, borrowed=no, gpus=yes. Same terms as `bioe`.
+- `stat`, `hns`: preemptible=no, requeue=no, borrowed=no, gpus=yes. Same terms as `bioe`.
 - `btrippe`: preemptible=no, requeue=no, borrowed=yes, gpus=yes. Courtesy budget about 2 jobs x 2 h while others are active; more (e.g. 4 jobs x 6 h) only when the partition is idle, typically 00:00-07:00.
 - `possu`: preemptible=no, requeue=no, borrowed=yes, gpus=yes. Stricter than btrippe. Submit only between 00:00 and 07:00 Pacific, a few short jobs; never submit outside that window, not even short jobs.

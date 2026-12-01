@@ -2,15 +2,28 @@
 
 ## Unreleased
 
-Submit supports dependencies between corresponding array elements. The
-guidance covers observations of 0.13.0 on Sherlock and recommends an
-unpinned Git dependency in the project environment.
+Submit supports dependencies between corresponding array elements, and the
+department partition `hns` is listed. The guidance covers observations of
+0.13.0 on Sherlock and recommends an unpinned Git dependency in the project
+environment.
 
 - `shk submit --after-corr JOBID` (alias `--aftercorr`) adds a Slurm
   `aftercorr` dependency. Supply one or more whole job IDs, or repeat the
   option. It composes with `--after-ok`: each array element starts when its
   matching predecessors and the specified successful jobs satisfy both
   dependencies. The receipt records `resources.after_corr` when used.
+
+- `hns` is a listed Sherlock partition with the profile and department terms
+  of `bioe` and `stat`: GPUs allowed, not preemptible, no requeue, not
+  borrowed, "Same terms as `bioe`.". It joins sets with every other
+  non-borrowed partition (`owners,gpu,bioe,stat,hns`). `shk update --partition`
+  accepts it as a target, and `shk requeue --self` accepts a requeueable job
+  that runs there. In the rules, neighboring profiles with the same flags and
+  text share one bullet ("`stat`, `hns`"). The skill, the command reference and
+  the campaign guide name all three department partitions in the occupancy
+  read. Whether `hns` has GPUs, its tier, its limits and its nodes are not
+  observed, and the observation guide says so. The Sherlock site files were
+  re-read on 2026-11-30 and have not changed since the last review.
 
 - The recommended install is a dependency of the project's own environment
   (venv or Conda) with no tag, branch or commit:

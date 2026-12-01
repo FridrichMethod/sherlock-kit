@@ -349,7 +349,7 @@ class SelfRequeue(ControlFlow):
             ("gpu", "0", "policy"),
             ("btrippe", "1", "partition"),
             ("possu", "1", "partition"),
-            ("hns", "1", "partition"),
+            ("serc", "1", "partition"),
         ):
             with self.subTest(partition=partition, requeue=requeue):
                 start = len(self.calls())

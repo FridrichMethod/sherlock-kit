@@ -94,7 +94,8 @@ reproduced here;
 - When the 0.3.0 partition profiles were written, `sh_part` in a login shell
   listed exactly these usable partitions for the observing account: public
   `normal`, `bigmem`, `gpu`, `dev`, `service`; group `stat`, `bioe`, `btrippe`,
-  `possu`; and `owners`. `partitions.json` profiles each of them.
+  `possu`; and `owners`. `partitions.json` profiles each of them, and also
+  `hns`, which the owner reports as usable (2026-11-30).
 - `shk doctor --remote` dialled once over the running master with the
   `-oProxyCommand=false` prefix and found `sbatch`, `squeue`, `sacct`,
   `sha256sum` and a readable `/etc/agents/AGENTS.md` on `sh02-ln04` (verified
@@ -687,7 +688,13 @@ tests:
   [requeue and preemption](#requeue-and-preemption) came from
   `scontrol requeue`, by hand and through `shk requeue --self`;
 - a record pending in `bioe` or `stat` that preempts `owners` jobs, the
-  caller's own included.
+  caller's own included;
+- anything about `hns`: that `sh_part` lists it for the observing account, its
+  GPUs, its PriorityTier, PreemptMode, MaxTime and AllowQos, its nodes and
+  whether they are `owners` nodes, and a will-run test or a submission that
+  names it. Its profile (GPUs allowed, not preemptible, no requeue, not
+  borrowed) follows the owner's statement that it is a department partition
+  like `bioe` and `stat`.
 
 PreemptType, `EnforcePartLimits` and the limits of the partition QOS were not
 read either: the [partition read](#partition-tiers-and-preemption) ran
