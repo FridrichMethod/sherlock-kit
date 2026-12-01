@@ -8,7 +8,9 @@ behavior on Sherlock; changes made between that tree and the release, and later
 releases, have not been run live. 0.5.0 has two such trees: the 0.5.0
 candidate and a later pre-release tree with fixes, the 0.5.0 fix tree. Sample
 records that show job ids come from Slurm 25.11.8; the observations under
-[job updates in place](#job-updates-in-place) come from Slurm 25.11.9. User
+[job updates in place](#job-updates-in-place) and
+[cancelling elements of a held array](#cancelling-elements-of-a-held-array)
+come from Slurm 25.11.9. User
 names, UIDs, private configuration, paths, specs, receipts and bundles are not
 reproduced here;
 `<token>`, `<uid>`, `<dbindex>` and `<name>` stand for the values seen.
@@ -59,6 +61,12 @@ reproduced here;
   [A job submitted to a partition set](#a-job-submitted-to-a-partition-set),
   [the dev partition](#the-dev-partition) and
   [a node with a running job](#a-node-with-a-running-job) record them.
+- On 2026-12-01, authorized by the owner, a tree after 0.13.0 ran
+  `shk cancel --job-id` from a workstation over the control master against a
+  6-element array (1 CPU and 1 GB each) on `normal` that stayed held until
+  nothing of it was left; nothing ran.
+  [Cancelling elements of a held array](#cancelling-elements-of-a-held-array)
+  records it.
 - A job pattern that worked: `#!/bin/bash -l`, no `#SBATCH` lines,
   `module load ...`, the toolkit wheel unzipped into `$L_SCRATCH_JOB` and put
   on `PYTHONPATH`, thread variables set to 1, results written into the run
@@ -550,6 +558,50 @@ cancelled while pending.
   updates pass: each record showed the requested value, and no `updated`
   reply carried a Slurm message.
 
+## Cancelling elements of a held array
+
+`shk cancel --job-id N --expect-name NAME --expect-token TOKEN --indices LIST --pending --never-started`
+ran against a 6-element array on `normal`, submitted with `--array 6`, `--hold`
+and a token and never released (`scancel --version` printed `slurm 25.11.9`).
+
+- `--indices 1,3 --dry-run`, one minute after the submission, planned both as
+  `match`: the array's one record, `PENDING`, `Restarts=0`, identity `verified`,
+  history `never_started`, cluster `sherlock`, accounting complete.
+- A wrong `--expect-token` was exit 3 `identity_mismatch` (first difference
+  `token`) and dispatched nothing.
+- `--indices 1,3` was exit 0: `scancel` printed
+  `scancel: Terminating job N_[1,3]` and nothing else, and the second read of
+  the same call had no record and no accounting row of either index. Both were
+  `cancelled`, with `reply` `terminating_array_record` and history
+  `never_started`.
+- Afterwards the array was otherwise unchanged. `squeue` listed elements 0, 2, 4
+  and 5 as `PENDING`; the record had `ArrayTaskId=0,2,4-5`,
+  `Reason=JobHeldUser`, `Priority=0` and `Restarts=0`; `sacct` had one row,
+  `N_[0,2,4-5]`, `PENDING`.
+- The same request for 1, 3 and 9, which was never part of the array, was
+  `nothing_dispatched`, exit 0, with each index `unknown` (`no_record`).
+- A `--dry-run` of 0-5, more than five minutes after the cancellation, showed 1
+  and 3 as `no_record` with empty `attempts` and `accounting_complete` true, and
+  the others as `match`.
+- `--indices 0,2,4-5` emptied the record:
+  `scancel: Terminating job N_[0,2,4-5]`, all four `cancelled` and
+  `never_started`. The record then was `CANCELLED` with
+  `ArrayTaskId=4294967294`, no node and StartTime and EndTime set to the time
+  of the request; the one accounting row was `N_[0,2,4-5]`,
+  `CANCELLED by <uid>`, with no start, no node and 0 s elapsed, and indices 1
+  and 3 had no row. `shk status --job-id` reported `failed`, with 4 elements
+  `CANCELLED`.
+- A `--dry-run` of 0-5, more than five minutes after that, showed all six as
+  `no_record` with empty `attempts` and `accounting_complete` true, while the
+  controller still held the emptied record: the bracketed accounting row belongs
+  to no single element.
+- The run directory held only the two provenance files and no Slurm log.
+
+Not observed on Sherlock: an element that starts, or is preempted and requeued,
+during the call, one with a record of its own, a lost reply, and a job that
+depends on an element. Those rest on
+[the source and an isolated cluster](#cancelling-array-elements).
+
 ## Array and step identity inside a job
 
 The Slurm records below come from the 0.5.0 candidate's 2-task array on
@@ -688,7 +740,9 @@ tests:
   `scontrol requeue`, by hand and through `shk requeue --self`;
 - a record pending in `bioe` or `stat` that preempts `owners` jobs, the
   caller's own included;
-- `shk cancel --job-id` and `scancel --ctld`, which rest on
+- `shk cancel --job-id` and `scancel --ctld` on anything but
+  [a held array](#cancelling-elements-of-a-held-array), such as elements that
+  are starting, which rests on
   [the source and an isolated cluster](#cancelling-array-elements).
 
 PreemptType, `EnforcePartLimits` and the limits of the partition QOS were not
@@ -1258,7 +1312,9 @@ what [job updates in place](#job-updates-in-place) records:
 
 `shk cancel --job-id` depends on these. Confirmed in the source at the same tag.
 "Seen in the lab" marks what an isolated Slurm 25.11.9 cluster (one controller,
-slurmdbd, three nodes) also showed; none of it was observed on Sherlock.
+slurmdbd, three nodes) also showed. Sherlock showed what
+[a held array](#cancelling-elements-of-a-held-array) can show: the request and
+its line per list, the bits that leave the array record and the missing rows.
 
 - `scancel --ctld` sends one request, which the controller filters and executes
   under one job write lock

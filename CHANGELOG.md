@@ -22,6 +22,8 @@ unpinned Git dependency in the project environment.
   (`never_started`, `started`, `requeued` or `unknown`). It supports Slurm 25.11
   and 25.05 (from 25.05.2) and refuses every other version. `shk cancel --task`
   and `--name` do what they did, and refuse the new options (exit 2).
+  `docs/validation/observed-slurm.md` records a run on a held array on Sherlock
+  under "Cancelling elements of a held array".
 
 - The recommended install is a dependency of the project's own environment
   (venv or Conda) with no tag, branch or commit:

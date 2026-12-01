@@ -844,7 +844,11 @@ controller matches all four and cancels under one lock:
 It supports a `scancel` of Slurm 25.11, and of 25.05 from 25.05.2; every other
 version is refused. A 25.11 client is answered only by a controller of 25.11
 or newer, a 25.05 client by one of 25.05 or newer; the controller's own
-version is not read.
+version is not read. It is observed live on Sherlock (25.11.9) for
+[a held array](validation/observed-slurm.md#cancelling-elements-of-a-held-array);
+elements that start during the call were seen only on an
+[isolated cluster](validation/observed-slurm.md#cancelling-array-elements), and
+25.05 was read at the source only.
 
 #### PENDING now, and never started
 
