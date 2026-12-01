@@ -384,8 +384,8 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    (`gpus_not_allowed` names every member without GPUs), requeue defaults to
    on when a member allows it (`--requeue --open-mode=append`; `--no-requeue`
    is accepted), and `--requeue` on a set without such a member is
-   `requeue_not_allowed`, naming the set as given. So `owners`, `gpu`, `bioe`
-   and `stat` combine, `normal`, `bigmem` and `service` combine too, and
+   `requeue_not_allowed`, naming the set as given. So `owners`, `gpu`, `bioe`,
+   `stat` and `hns` combine, `normal`, `bigmem` and `service` combine too, and
    `btrippe` and `possu` stay alone. A set states that the job may run on any
    member, so it follows every member's rules and courtesy text wherever it
    starts; a set with `owners` is preemptible and requeues by default. A list

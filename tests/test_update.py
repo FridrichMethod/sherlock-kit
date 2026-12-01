@@ -291,13 +291,13 @@ class UpdateCases:
         self.assertEqual(self.dispatches(), [["update", "JobId=44", "Partition=gpu"]])
 
     def test_a_move_needs_only_the_requeue_flag_of_the_job_to_match_the_target(self):
-        # The current partitions are not checked: hns is not listed.
+        # The current partitions are not checked: serc is not listed.
         cases = (
             ("owners", "1", "owners,gpu"),
             ("owners,gpu", "1", "owners"),
             ("owners,gpu", "1", "owners,gpu,bioe"),
             ("owners", "0", "gpu"),
-            ("hns", "0", "normal"),
+            ("serc", "0", "normal"),
         )
         for now, requeue, target in cases:
             with self.subTest(now=now, requeue=requeue, target=target):

@@ -102,19 +102,19 @@ starts on another member. Slurm requeue does not implement application
 recovery. Do not depend on receiving a usable preemption signal before saving
 progress.
 
-A set that names `bioe` or `stat` is sized for the department partition, not
-for `owners`. A job that names either, alone or in a set, falls under their
-courtesy text: respect fairshare, leave room for other department users and run
-few GPUs there (stat's courtesy text refers to bioe's). Both are small: 20 GPUs
-in `bioe` and 8 in `stat`
-([observed 2026-11-25](validation/observed-slurm.md#partition-tiers-and-preemption)).
-Read `shk occupancy --partition bioe --partition stat` first: your own
-`running_gpus` per partition is what the department loses; `pending_jobs`
-counts records, so a pending array is one record and a pending set job appears
-in every partition it lists. Bound what you can run there from your own live
+A set that names `bioe`, `stat` or `hns` is sized for the department partition,
+not for `owners`. A job that names any of them, alone or in a set, falls under
+their courtesy text: respect fairshare, leave room for other department users
+and run few GPUs there (the courtesy text of stat and hns refers to bioe's).
+All three are small for GPUs: 20 in `bioe`, 8 in `stat` and 12 in `hns`, on 3
+of its 95 nodes ([observed](validation/observed-slurm.md#partition-tiers-and-preemption)).
+Read `shk occupancy --partition bioe --partition stat --partition hns` first:
+your own `running_gpus` per partition is what the department loses;
+`pending_jobs` counts records, so a pending array is one record and a pending
+set job appears in every partition it lists. Bound what you can run there from your own live
 submissions that name the partition: the sum of min(tasks, `%M`) times GPUs
 per task. Raising a throttle with `shk update --throttle`, releasing a held
-job that names `bioe` or `stat`, or moving a job onto them with
+job that names `bioe`, `stat` or `hns`, or moving a job onto them with
 `shk update --partition` is the same decision as a submission. Submit
 the rest to `owners,gpu` or `owners` as different work units, never the same
 unit twice. These terms are text only: shk counts nothing, warns of nothing and
@@ -127,8 +127,8 @@ chooses a request, lowers a floor or ranks GPU models:
   comma-separated value to Slurm, which starts the job in whichever member can
   start it first. A set is compatible when every member is listed and takes
   batch jobs, none is borrowed, and, with `--gpus` above 0, every member allows
-  GPUs. So `owners`, `gpu`, `bioe` and `stat` combine, `normal`, `bigmem` and
-  `service` combine too, and `btrippe` and `possu` stay alone: a borrowed
+  GPUs. So `owners`, `gpu`, `bioe`, `stat` and `hns` combine, `normal`, `bigmem`
+  and `service` combine too, and `btrippe` and `possu` stay alone: a borrowed
   member is exit 3 `partitions_incompatible` (submit a borrowed partition
   alone). Separate submissions carry different work units, never the same unit
   twice. A repeated `--partition` flag is not a list: the last one wins. A set
@@ -139,12 +139,12 @@ chooses a request, lowers a floor or ranks GPU models:
   keeps its whole list and can start on another member and another GPU model
   (Slurm source, not observed live). The members of a pending set are tried
   department partitions first, then gpu, then owners. A record waiting in
-  `bioe` or `stat` can preempt `owners` jobs on that department's nodes, your
+  `bioe`, `stat` or `hns` can preempt `owners` jobs on that department's nodes, your
   own included (Slurm has no same-user exemption: source-confirmed; such a
   preemption is not observed). The tiers and nodes behind both were
-  [observed on 2026-11-25](validation/observed-slurm.md#partition-tiers-and-preemption):
-  PriorityTier 1000 for `bioe` and `stat`, 10 for `gpu`, 1 for `owners`, and
-  every `bioe` and `stat` node is also an `owners` node.
+  [observed](validation/observed-slurm.md#partition-tiers-and-preemption):
+  PriorityTier 1000 for `bioe`, `stat` and `hns`, 10 for `gpu`, 1 for `owners`,
+  and every `bioe`, `stat` and `hns` node is also an `owners` node.
   The kit sets no number for `owners,gpu`; Slurm does: every pending task of a
   set that lists `gpu` counts against the submit limits of the gpu partition
   QOS, per user and per account, until it starts (Slurm source; Sherlock's

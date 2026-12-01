@@ -145,7 +145,7 @@ class SetChecks(Case):
                 self.assertIn("submit incompatible partitions separately", error.hint)
 
     def test_a_set_with_owners_is_accepted_and_requeues_by_default(self):
-        for value in ("owners,gpu", "gpu,owners", "owners,gpu,bioe,stat"):
+        for value in ("owners,gpu", "gpu,owners", "owners,gpu,bioe,stat,hns"):
             with self.subTest(value=value):
                 built = self.build(partition=value, gpus=1)
                 self.assertEqual(

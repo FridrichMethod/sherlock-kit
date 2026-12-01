@@ -10,7 +10,19 @@ sys.path.insert(0, str(SRC))
 from sherlock_kit import partitions, sites
 from sherlock_kit.errors import ShkError
 
-NAMES = ["normal", "bigmem", "dev", "service", "gpu", "owners", "bioe", "stat", "btrippe", "possu"]
+NAMES = [
+    "normal",
+    "bigmem",
+    "dev",
+    "service",
+    "gpu",
+    "owners",
+    "bioe",
+    "stat",
+    "hns",
+    "btrippe",
+    "possu",
+]
 KEYS = {"preemptible", "requeue", "borrowed", "gpus_allowed", "batch", "courtesy"}
 RULES = SRC / "sherlock_kit" / "data" / "rules"
 MARLOWE_BLOCK = (
@@ -41,9 +53,11 @@ class PartitionTableTests(unittest.TestCase):
         )
         self.assertIn("about 2 jobs x 2 h while others are active", p["btrippe"].courtesy)
         self.assertIn("between 00:00 and 07:00 Pacific", p["possu"].courtesy)
-        # stat's text refers to bioe's, the line directly above it in the rules block
+        # the text of stat and hns refers to bioe's, the line directly above theirs in the rules
+        # block
         self.assertIn("leave room for other department users", p["bioe"].courtesy)
-        self.assertEqual(p["stat"].courtesy, "Same terms as `bioe`.")
+        for name in ("stat", "hns"):
+            self.assertEqual(p[name].courtesy, "Same terms as `bioe`.")
         self.assertEqual(p["normal"].courtesy, "")
         # Sherlock refuses every sbatch job in dev (interactive sessions only, seen 2026-10-18)
         self.assertEqual([n for n in NAMES if not p[n].batch], ["dev"])
@@ -78,8 +92,19 @@ class MarkdownTests(unittest.TestCase):
             "Borrowed partitions need `shk occupancy` first and `--courtesy-ack`; releasing a job "
             "held there counts as submitting it (same occupancy check, budget and time window).",
         )
-        self.assertEqual(len(lines), 2 + len(NAMES))
-        self.assertEqual([line.split("`")[1] for line in lines[2:]], NAMES)
+        # one line per profile, except that neighbors with the same flags and text share a line
+        self.assertEqual(len(lines), 2 + len(NAMES) - 1)
+        labels = [line.removeprefix("- ").partition(":")[0] for line in lines[2:]]
+        self.assertEqual([name.strip("`") for label in labels for name in label.split(", ")], NAMES)
+        self.assertEqual(
+            lines[8:10],
+            [
+                "- `bioe`: preemptible=no, requeue=no, borrowed=no, gpus=yes. "
+                + partitions.profile("bioe").courtesy,
+                "- `stat`, `hns`: preemptible=no, requeue=no, borrowed=no, gpus=yes. "
+                "Same terms as `bioe`.",
+            ],
+        )
         self.assertEqual(lines[2], "- `normal`: preemptible=no, requeue=no, borrowed=no, gpus=no.")
         owners = partitions.profile("owners")
         owners_line = (

@@ -1,6 +1,6 @@
 ## Sherlock from this workstation
 
-Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are requirements. At session start and after compaction, run `shk doctor`, then read it and the task's topic files beside it over the master: `ssh -oBatchMode=yes -oProxyCommand=false sherlock-plain cat /etc/agents/AGENTS.md`. Never authenticate. Keep this in handoffs; memory is no substitute; never filter reminders. Reviewed 2026-11-27.
+Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are requirements. At session start and after compaction, run `shk doctor`, then read it and the task's topic files beside it over the master: `ssh -oBatchMode=yes -oProxyCommand=false sherlock-plain cat /etc/agents/AGENTS.md`. Never authenticate. Keep this in handoffs; memory is no substitute; never filter reminders. Reviewed 2026-11-30.
 
 ### Connection
 - Use `shk` or bounded noninteractive OpenSSH over the user's masters: `sherlock-plain` for light commands, small pure-Python installs and checks of seconds, `sherlock-dtn` for transfers. Heavy work, compiling, heavy installs and tests beyond seconds run in jobs: quick ones as one attended `dev` run, never detached or looped, else `shk submit`.
@@ -40,6 +40,6 @@ Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are
 - `gpu`: preemptible=no, requeue=no, borrowed=no, gpus=yes. Public GPU partition: few GPUs, long queue, never preempted. Follow Sherlock's own per-user GPU limits.
 - `owners`: preemptible=yes, requeue=yes, borrowed=no, gpus=yes. Slurm requeues preempted jobs; scripts must checkpoint and resume. No cap.
 - `bioe`: preemptible=no, requeue=no, borrowed=no, gpus=yes. Department GPU partition: respect fairshare and leave room for other department users: after `shk occupancy`, run few GPUs here, alone or in a set.
-- `stat`: preemptible=no, requeue=no, borrowed=no, gpus=yes. Same terms as `bioe`.
+- `stat`, `hns`: preemptible=no, requeue=no, borrowed=no, gpus=yes. Same terms as `bioe`.
 - `btrippe`: preemptible=no, requeue=no, borrowed=yes, gpus=yes. Courtesy budget about 2 jobs x 2 h while others are active; more (e.g. 4 jobs x 6 h) only when the partition is idle, typically 00:00-07:00.
 - `possu`: preemptible=no, requeue=no, borrowed=yes, gpus=yes. Stricter than btrippe. Submit only between 00:00 and 07:00 Pacific, a few short jobs; never submit outside that window, not even short jobs.

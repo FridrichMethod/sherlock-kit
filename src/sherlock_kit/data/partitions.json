@@ -65,6 +65,14 @@
       "batch": true,
       "courtesy": "Same terms as `bioe`."
     },
+    "hns": {
+      "preemptible": false,
+      "requeue": false,
+      "borrowed": false,
+      "gpus_allowed": true,
+      "batch": true,
+      "courtesy": "Same terms as `bioe`."
+    },
     "btrippe": {
       "preemptible": false,
       "requeue": false,

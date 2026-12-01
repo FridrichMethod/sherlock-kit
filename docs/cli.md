@@ -329,11 +329,11 @@ up, before the resource checks, in this order:
 
 A set is compatible when every member is listed and takes batch jobs, none is
 borrowed, and, with `--gpus` above 0, every member allows GPUs. So `owners`,
-`gpu`, `bioe` and `stat` combine, `normal`, `bigmem` and `service` combine
-too, and `btrippe` and `possu` stay alone. The combined profile is named by
-the value as given: preemptible and requeue when any member is, GPUs allowed
-only when every member allows them, not borrowed, batch, and no courtesy text
-of its own.
+`gpu`, `bioe`, `stat` and `hns` combine, `normal`, `bigmem` and `service`
+combine too, and `btrippe` and `possu` stay alone. The combined profile is
+named by the value as given: preemptible and requeue when any member is, GPUs
+allowed only when every member allows them, not borrowed, batch, and no
+courtesy text of its own.
 
 Then the resource checks apply to the set:
 
@@ -350,8 +350,8 @@ A set states that the job may run on any member, so it follows every member's
 rules and courtesy text wherever it starts. A set with `owners` is preemptible
 and requeues by default, so its script needs the same-command resume that
 `owners` needs even when the attempt starts on another member; a job that
-names `bioe` or `stat`, alone or in a set, falls under their courtesy text
-(see [occupancy](#occupancy)). A requeued job keeps its whole list and can
+names `bioe`, `stat` or `hns`, alone or in a set, falls under their courtesy
+text (see [occupancy](#occupancy)). A requeued job keeps its whole list and can
 start on another member and another GPU model (Slurm source,
 [not observed live](validation/observed-slurm.md#jobs-submitted-to-several-partitions)).
 The rules' "Requeue only where `requeue=yes`" is read per submitted value: a
@@ -368,7 +368,8 @@ Sherlock accepts a list depends on site settings that the source does not
 determine, and association or QOS limits of any member can reject it:
 Sherlock refused one list for one member's policy (the `normal,bigmem` move in
 [job updates in place](validation/observed-slurm.md#job-updates-in-place)),
-and its will-run test accepted `owners,gpu` and `owners,gpu,bioe,stat`
+and its will-run test accepted `owners,gpu` and `owners,gpu,bioe,stat`, and
+CPU only `hns` and `owners,bioe,stat,hns`
 ([partition tiers and preemption](validation/observed-slurm.md#partition-tiers-and-preemption)).
 The kit sets no number for `owners,gpu`; Slurm does: every pending task of a
 set that lists `gpu` counts against the submit limits of the gpu partition
@@ -1051,12 +1052,13 @@ submission reports `occupancy`, the partition's `courtesy` text,
 
 The reply's `partitions` holds, for each requested partition, its `profile`,
 `users` (per user `running_jobs`, `running_gpus` and `pending_jobs`) and
-`totals` (the same keys over all users). `bioe` and `stat` carry department
-terms that are text only: `submit` reads no occupancy for them, and shk
-counts, warns of and refuses nothing there. A set that names `bioe` or `stat`
-is sized for the department partition, not for `owners`. Read
-`shk occupancy --partition bioe --partition stat` first (the `stat` profile's
-courtesy text in the reply refers to `bioe`'s):
+`totals` (the same keys over all users). `bioe`, `stat` and `hns` carry
+department terms that are text only: `submit` reads no occupancy for them, and
+shk counts, warns of and refuses nothing there. A set that names `bioe`, `stat`
+or `hns` is sized for the department partition, not for `owners`. Read
+`shk occupancy --partition bioe --partition stat --partition hns` first (the
+courtesy text of the `stat` and `hns` profiles in the reply refers to
+`bioe`'s):
 
 - your own `running_gpus` per partition is what the department loses;
 - `pending_jobs` counts records, so a pending array is one record and a
@@ -1064,7 +1066,7 @@ courtesy text in the reply refers to `bioe`'s):
 - bound what you can run there from your own live submissions that name the
   partition: the sum of min(tasks, `%M`) times GPUs per task;
 - raising a throttle with `shk update --throttle`, releasing a held job that
-  names `bioe` or `stat`, or moving a job onto them with
+  names `bioe`, `stat` or `hns`, or moving a job onto them with
   `shk update --partition` is the same decision as a submission;
 - submit the rest to `owners,gpu` or `owners` as different work units, never
   the same unit twice.

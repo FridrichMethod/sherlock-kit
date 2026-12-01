@@ -12,7 +12,7 @@ recommended practice.
 
 The rules follow Sherlock's agent instructions, `/etc/agents/AGENTS.md` and the
 four topic files beside it, as last modified on the dates below. Both rules
-files carry `Reviewed 2026-11-27`, the date of their last comparison with those
+files carry `Reviewed 2026-11-30`, the date of their last comparison with those
 files; `tests/test_release_metadata.py` pins that date.
 
 | File | Last modified | Topics |
@@ -297,11 +297,12 @@ stated elsewhere:
   fields, and in the cluster file the compatible partition list of `submit`
   and that a set follows every member's rules, which the skill describes;
 - in the partition block of both files, a statement of the department terms
-  for `stat`: its courtesy text is "Same terms as `bioe`.", and the `bioe`
-  line with the terms stands directly above it. The profile in a
-  `shk occupancy` reply for `stat` carries only that reference, so the skill
-  and the [command reference](cli.md#occupancy) name both partitions in that
-  read;
+  for `stat` and `hns`: their courtesy text is "Same terms as `bioe`.", they
+  share one line (neighbors in `partitions.json` with the same flags and text
+  share a line), and the `bioe` line with the terms stands directly above it.
+  The profile in a `shk occupancy` reply for `stat` or `hns` carries only that
+  reference, so the skill and the [command reference](cli.md#occupancy) name
+  all three partitions in that read;
 - the reading of the block's introduction "Requeue only where `requeue=yes`."
   per submitted value: a set with a `requeue=yes` member is submitted
   requeueable and stays so on every member, `shk requeue --self` included,
@@ -334,7 +335,7 @@ These are `shk` decisions, labeled as such in the rules, not site requirements:
   never a TOML key, and only for a compatible set, derived from the profile
   fields. A set is compatible when every member is listed and takes batch
   jobs, none is borrowed, and, with `--gpus` above 0, every member allows GPUs.
-  So `owners`, `gpu`, `bioe` and `stat` combine, `normal`, `bigmem` and
+  So `owners`, `gpu`, `bioe`, `stat` and `hns` combine, `normal`, `bigmem` and
   `service` combine too, and `btrippe` and `possu` stay alone: a borrowed
   member is exit 3 `partitions_incompatible` (submit a borrowed partition
   alone). The combined profile sets `preemptible` and `requeue` when any
@@ -370,10 +371,11 @@ These are `shk` decisions, labeled as such in the rules, not site requirements:
   names it, alone or in a set, and `shk` never adds it; a set with `owners`
   requeues by default; periodic checkpointing for every job that can start on
   `owners` is the toolkit's stricter choice. Combining `owners` with other
-  partitions and the department terms of `bioe` and `stat` (leave room for
-  other department users, read `shk occupancy` first, run few GPUs there,
-  alone or in a set) are the owner's choices (2026-11-25); `shk` counts and
-  refuses nothing there, and keeping to the terms is agent judgment.
+  partitions and the department terms of `bioe`, `stat` and `hns` (leave room
+  for other department users, read `shk occupancy` first, run few GPUs there,
+  alone or in a set) are the owner's choices (2026-11-25; `hns` 2026-11-30, as
+  a department partition like `bioe` and `stat`); `shk` counts and refuses
+  nothing there, and keeping to the terms is agent judgment.
 - Status reads are rarer than the site's 60 s floor: `shk wait` makes its
   first read 60 s after it starts, then reads every 5 minutes by default and
   backs off to 30 minutes while nothing runs or changes, and reads by hand
