@@ -105,7 +105,7 @@ The project environment form installs the newest commit of `main`, which can be
 ahead of the latest release. Older installs should follow their own
 `shk <command> --help`.
 
-`shk --version` prints `sherlock-kit 0.13.0 (FORM)`, where FORM names the install:
+`shk --version` prints `sherlock-kit 0.14.0 (FORM)`, where FORM names the install:
 
 | Form | How | FORM |
 |---|---|---|
@@ -150,7 +150,7 @@ beforehand:
 
 ```sh
 python3 -m venv "$GROUP_HOME/demo/.venv-shk"
-"$GROUP_HOME/demo/.venv-shk/bin/python" -m pip install --no-index --no-deps /path/to/sherlock_kit-0.13.0-py3-none-any.whl
+"$GROUP_HOME/demo/.venv-shk/bin/python" -m pip install --no-index --no-deps /path/to/sherlock_kit-0.14.0-py3-none-any.whl
 "$GROUP_HOME/demo/.venv-shk/bin/shk" --version
 ```
 

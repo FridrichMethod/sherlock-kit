@@ -1,12 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
-Cancel supports chosen elements of an array that are still pending. Submit
-supports dependencies between corresponding array elements, and the
-department partition `hns` is listed. The guidance covers observations of
-0.13.0 on Sherlock and recommends an unpinned Git dependency in the project
-environment.
+This release adds `shk cancel --job-id`, which cancels chosen elements of an
+array that are still pending, and `shk submit --after-corr`, for dependencies
+between corresponding array elements, and lists the department partition
+`hns`. The guidance covers observations of 0.13.0 on Sherlock and recommends
+an unpinned Git dependency in the project environment. No command, option or
+reply key is removed, and the `sbatch` argv of every request that 0.13.0
+accepted is that of 0.13.0. Two option abbreviations that 0.13.0 accepted are
+ambiguous now (exit 2, before any remote call): `cancel --n` for `--name` and
+`submit --after` for `--after-ok`. Both Sherlock rules files and both skills
+changed; the Marlowe rules files did not. The Marlowe surface stays provisional
+and may change in a later release.
 
 - `shk submit --after-corr JOBID` (alias `--aftercorr`) adds a Slurm
   `aftercorr` dependency. Supply one or more whole job IDs, or repeat the
