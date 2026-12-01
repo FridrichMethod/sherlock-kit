@@ -44,8 +44,11 @@ and may change in a later release.
   PreemptMode and MaxTime of `bioe` and `stat`, and every `hns` node also in
   `owners`; two CPU-only `--preflight` tests accepted `hns` and
   `owners,bioe,stat,hns`. A GPU request and a real submission to `hns` are not
-  observed. The Sherlock site files were
-  re-read on 2026-11-30 and have not changed since the last review.
+  observed. 0.13.0 answers exit 3 `unknown_partition` to a command that names
+  `hns` and reports that anomaly (exit 6) for a job there, so a project whose
+  environments mix versions upgrades all of them before it uses `hns`. The
+  Sherlock site files were re-read on 2026-11-30 and have not changed since the
+  last review.
 
 - The recommended install is a dependency of the project's own environment
   (venv or Conda) with no tag, branch or commit:
