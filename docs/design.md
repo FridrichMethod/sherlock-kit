@@ -28,6 +28,7 @@ default site.
 | `rates.py` | the packaged rate table of a site with a recharge (checked once on load, `firm_until`), the split of a usage range into segments, the site-local date, and cost and rounding |
 | `doctor.py` | read-only checks |
 | `spec.py`, `cpu_threads.py`, `slurm.py`, `details.py`, `node_resources.py`, `control.py` | resources (one partition or a compatible partition list), job name, sbatch argv and its optional thread-budget `env` prefix; `submit` (with the `--preflight` estimate), `status`, `cancel`, `occupancy`, `resources` (per node or `--summary`), `release`, `requeue`, `update` |
+| `cancel_pending.py` | `cancel --job-id`: the `array.sh` read before and after, the plan of each index, the one `cancel-pending.sh` request and the result of each index |
 | `wait.py` | `wait`: a bounded loop over the `status` read, with the outcome decision and the backoff |
 | `usage.py` | `usage`: the one `usage.sh` read, its record parsing and association check, the sharing of the caller's runs among segments, and the priced reply |
 | `allocation.py` | local worker PID and allocation/step evidence, strict field parsing, actual resources and GPU SKU candidates of the node records |
@@ -256,7 +257,8 @@ A reply from a site other than Sherlock carries `"site": NAME` after
 `executor`, from one helper (`sites.reply_fields`), and the `shk` commands of
 its hints and exit 5 `next` carry `--site NAME` (`sites.selector`,
 `sites.command`). Error replies carry no `site`, except the errors of
-`status --details`, which keep the read's `executor` and `site`. Sherlock adds
+`status --details` and the replies of `cancel --job-id` that list elements,
+which keep the read's `executor` and `site`. Sherlock adds
 nothing, so its replies, hints and `next` are those of a kit without sites.
 
 ### Inside a Marlowe job
@@ -586,6 +588,46 @@ is a lost reply, each with a `next` like submit's. `occupancy` reads the
 partition's current use with the fixed-width `squeue -O` layout
 ([verified live with 0.2.0](validation/observed-slurm.md#occupancy)).
 
+`cancel --job-id` addresses chosen elements instead of a name, with programs of
+its own: `cancel_pending.py` runs `array.sh` (read), `cancel-pending.sh` (one
+`scancel`) and `array.sh` again, and everything between them is pure: `_see`
+(what one read says of an index), `_plan`, `_replies` (what `scancel` said of
+it) and `_settle`
+([command reference](cli.md#chosen-pending-elements-of-an-array)). Its choices:
+
+- The two forms of `cancel` share no option (`misuse`, exit 2 before any remote
+  call): `cancel --name NAME --indices 3` with the index ignored would end every
+  live job of the name. `--pending` is required, so the command line says what
+  the request is limited to.
+- The controller decides what is cancelled. `scancel --ctld` sends one request
+  that `slurmctld` filters and executes under one job write lock; without
+  `--ctld`, and for a job id above 0x03FFFFFF, a step or `--sibling`, `scancel`
+  filters a snapshot itself and kills job by job, which killed a running
+  element in a lab. The version gate, the id bound and the removal of every
+  `SCANCEL_*` and `SLURM_*` variable keep the request on the controller path.
+- One expression `N_[a,b-c]` with sorted indices that the read just saw
+  pending: an index that is not below MaxArraySize refuses the whole request,
+  overlapping arguments answer `Terminating job N` without an index, and the
+  plain form accepts numbers that select the whole array.
+- The second read decides the result, with one exception that Slurm forces: an
+  index cancelled out of the shared record leaves no record and no accounting
+  row, so `Terminating job N_[...]` and its absence decide together. Absence
+  alone is `vanished`, because an element that was finished and purged is absent
+  too.
+- A history needs both sources and both reads. The controller forgets with its
+  memory and accounting is written later, so evidence of a start from either
+  counts, and `never_started` needs the record, a complete accounting read, and
+  the same again afterwards (for an index cancelled out of the shared record,
+  its `Terminating job N_[...]` line stands for the second record). NodeList, not Start, tells an allocation: Slurm
+  sets a Start on an element cancelled before it ran.
+- The cluster is the one accounting shows for `N` (`Site.cluster`), a read that
+  the history needs anyway: `scontrol show job` prints no cluster, and the
+  `squeue` read lists pending jobs only. No controller read that the site rules
+  allow shows the version of the controller.
+- An index that another own pending job depends on is skipped, because Slurm
+  lifts a dependency on an element that it no longer finds, and releases the
+  `aftercorr` partners that it has not split off once the array is dropped.
+
 ## Controller primitives
 
 Every operational JSON document, errors included, carries `schema_version: 1`;
@@ -763,6 +805,13 @@ The pull contract is payload-only:
 - `--all` lists names by prefix within a time window; there is no ledger of
   everything ever submitted.
 - Cost is informational: no budget, cap or reservation.
+- `cancel --job-id` matches the token and the history only in its reads: an
+  element that started, was requeued and is `PENDING` again when the request
+  arrives is cancelled, and shows as `requeued` afterwards. A result holds
+  within one life of the controller: the request is on disk with its next state
+  save, at most 300 s later, and a crash before that can revive a cancelled
+  index, or forget a start together with its accounting row. Slurm's boot time
+  would show it, but `scontrol show config` is outside the site rules.
 - The 60 s cadence is advisory (`next_check_after`), enforced by the rules, not
   by a file. `shk wait` keeps it by construction within one run and toward
   the reply before it, since its first read comes 60 s after it starts, but

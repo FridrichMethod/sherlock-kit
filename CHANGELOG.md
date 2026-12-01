@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-Submit supports dependencies between corresponding array elements, and the
+Cancel supports chosen elements of an array that are still pending. Submit
+supports dependencies between corresponding array elements, and the
 department partition `hns` is listed. The guidance covers observations of
 0.13.0 on Sherlock and recommends an unpinned Git dependency in the project
 environment.
@@ -12,6 +13,18 @@ environment.
   option. It composes with `--after-ok`: each array element starts when its
   matching predecessors and the specified successful jobs satisfy both
   dependencies. The receipt records `resources.after_corr` when used.
+
+- `shk cancel --job-id N --expect-name NAME --expect-token TOKEN --indices LIST --pending [--never-started] [--dry-run]` cancels the listed elements of
+  one own array that are still `PENDING`. The controller matches element, owner,
+  name and state under one lock, so an element that starts in between is left
+  running and only the listed indices leave a record that unsplit indices share.
+  Each element gets a result (`cancelled`, `started`, `ended`,
+  `identity_mismatch`, `skipped`, `pending` or `unknown`) and a history
+  (`never_started`, `started`, `requeued` or `unknown`). It supports Slurm 25.11
+  and 25.05 (from 25.05.2) and refuses every other version. `shk cancel --task`
+  and `--name` do what they did, and refuse the new options (exit 2).
+  `docs/validation/observed-slurm.md` records a run on a held array on Sherlock
+  under "Cancelling elements of a held array".
 
 - `hns` is a listed Sherlock partition with the profile and department terms
   of `bioe` and `stat`: GPUs allowed, not preemptible, no requeue, not
