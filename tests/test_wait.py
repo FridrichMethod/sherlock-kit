@@ -524,16 +524,48 @@ class WaitEvents(WaitFlow):
         self.assertEqual(code, 0)
         self.assert_outcome(reply, "changed", [self.name()], 2, {self.name(): ["start", "requeue"]})
 
-    def test_a_requeue_hold_wakes_without_a_new_restart_row(self):
+    def test_every_name_with_an_event_at_a_read_wakes_in_the_order_of_names(self):
+        a = self.slurm.add(self.name("a"), "PENDING")
+        b = self.slurm.add(self.name("b"), *["PENDING"] * 4, partition="owners")
+        changes = [
+            lambda: (
+                self.slurm.set(b, "RUNNING", "FAILED", "REQUEUE_HOLD"),
+                self.slurm.set(a, "RUNNING"),
+            )
+        ]
+        code, reply = self.wait(
+            "--task", "b", "--task", "a", "--timeout", "2h", *self.ALL, changes=changes
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(
+            reply,
+            "changed",
+            [self.name("b"), self.name("a")],
+            2,
+            {self.name("b"): ["start", "task-failed", "requeue"], self.name("a"): ["start"]},
+        )
+        self.assertEqual(list(reply["wait"]["events"]), [self.name("b"), self.name("a")])
+
+    def test_a_requeue_hold_wakes_without_a_new_restart_row_and_its_release_does_not(self):
         job = self.slurm.add(self.name(), "RUNNING", partition="owners")
-        argv = ("--task", "a", "--timeout", "2h", "--wake-on", "requeue")
-        code, reply = self.wait(*argv, changes=[lambda: self.slurm.set(job, "REQUEUE_HOLD")])
+        argv = ("--task", "a", "--wake-on", "requeue")
+        changes = [lambda: self.slurm.set(job, "REQUEUE_HOLD")]
+        code, reply = self.wait(*argv, "--timeout", "2h", changes=changes)
         self.assertEqual(code, 0)
         self.assert_outcome(reply, "changed", [self.name()], 2, {self.name(): ["requeue"]})
         entry, current = reply["names"][0], reply["names"][0]["current"]
         self.assertEqual(
             (entry["state"], current["max_restart"], current["tasks"]["by_state"]),
             ("live", 0, {"REQUEUE_HOLD": 1}),
+        )
+        # The hold released: the REQUEUE_HOLD count falls, which is no event.
+        changes = [lambda: self.slurm.set(job, "PENDING")]
+        code, reply = self.wait(*argv, "--timeout", "0:06:30", changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "timeout", reads=2, events={})
+        current = reply["names"][0]["current"]
+        self.assertEqual(
+            (current["max_restart"], current["tasks"]["by_state"]), (0, {"PENDING": 1})
         )
 
     def test_an_array_wakes_on_requeue_only_at_a_new_highest_restart_count(self):
