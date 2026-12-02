@@ -913,11 +913,11 @@ reply with the one it last acted on (`current.tasks.running`,
 one. It then starts the next wait over the names it still waits for, by
 repeated `--task` or `--name`, never `--all`, with only the events it still
 acts on (no `task-failed` once it lets a failing array finish, which still
-ends `failed`) and with what is left of a `--max-pending` bound, at least
-`1m`, counted as the wait counts it: from the `queried_at` of the first reply
-that showed the name with no running task (`current.tasks.running` 0) after
-the last reply, if any, that showed one. Each wait counts the bound from its
-own first read, so frequent wakes would otherwise postpone it. A wait belongs
+ends `failed`) and with the same `--max-pending` as before, never what is
+left of it: each wait counts the bound from its own first read, so a wake
+postpones it for a name that still has no running task, and a name kept after
+`max_pending` is reported again one bound later, while a bound cut to what is
+left would end the next wait within minutes. A wait belongs
 to the attended session that started it. It is never detached so that it
 outlives the session (`nohup`, `setsid`, `&`, a `tmux` or `screen` session
 left running, cron) and never used to prompt an agent again; see the rules.
