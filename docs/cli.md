@@ -45,7 +45,7 @@ shk status (--task T [--task T ...] [--campaign C [--campaign C ...]] [--run-dir
            [--since DAYS] [--details]
            (--campaign once for every --task, or once per --task; --run-dir once per --task, or not at all)
 shk wait (--task T [--task T ...] [--campaign C [--campaign C ...]] [--run-dir PATH [--run-dir PATH ...]] | --name NAME [--name NAME ...] | --all)
-         [--since DAYS] --timeout DUR [--interval DUR] [--max-pending DUR]
+         [--since DAYS] --timeout DUR [--interval DUR] [--max-pending DUR] [--wake-on EVENT ...]
 shk cancel (--task T [--campaign C] | --name NAME)
 shk cancel --job-id N --expect-name NAME --expect-token TOKEN --indices LIST --pending [--never-started] [--dry-run]
 shk push LOCAL REMOTE [--anywhere]
@@ -656,10 +656,10 @@ provenance is inferred.
 ## `wait`
 
 `wait` repeats the read that `status` makes for the same selection until the
-selected names settle, one of them fails or a bound is reached, and prints one
-reply at the end. It lets an agent wait for a job without spending a turn on
-each check. It is read-only: it dispatches no mutation and writes nothing,
-locally or remotely.
+selected names settle, one of them fails, a bound is reached or, with
+`--wake-on`, a requested event happens, and prints one reply at the end. It
+lets an agent wait for a job without spending a turn on each check. It is
+read-only: it dispatches no mutation and writes nothing, locally or remotely.
 
 ### Options
 
@@ -678,6 +678,12 @@ locally or remotely.
     bound.
   - `--max-pending DUR` is optional and off by default; when given it is at
     least 1 minute.
+- `--wake-on EVENT` is optional and off by default. EVENT is one of `start`,
+  `task-failed` and `requeue` ([events](#events)); each flag takes one event
+  and the flag repeats (`--wake-on task-failed --wake-on requeue`), and an
+  event given twice counts once. Another value, a comma list such as
+  `start,requeue` included, or a missing value is a usage error (exit 2)
+  before the first read.
 
 ### Loop
 
@@ -700,7 +706,9 @@ earlier wait), and loops:
       since the first read that showed it so, for at least `--max-pending`
       measured from that read; a read that shows a running task starts that
       name's count again;
-   5. `timeout`: less than 60 s remain before `timeout_at`.
+   5. `changed`, only with `--wake-on`: a listed name had a requested event
+      since the previous read of this wait ([events](#events));
+   6. `timeout`: less than 60 s remain before `timeout_at`.
 3. Otherwise it sleeps for the current delay, cut to what is left before
    `timeout_at` and, with `--max-pending`, to what is left before the earliest
    live name without a running task reaches that bound (but to no less than
@@ -747,6 +755,85 @@ before it would sleep less than 60 s, so consecutive reads are always at least
   `wait` writes nothing to stderr itself; the Sherlock login banner reminder
   goes there once per process, as for every command.
 
+### Events
+
+With `--wake-on`, each read is compared, name by name, with the read just
+before it in the same wait. A name has an event at a read only when both reads
+show a current job with the same `current.job_id`. The first read of a wait,
+and the first read that shows a name's current job (a name that was `new` or
+`stale`, a new job id under the name, a name that `--all` lists for the first
+time), is that job's baseline and has no event. Only the requested events
+count, and a name can have several at one read:
+
+- `start`: `current.tasks.running` was 0 and is above 0. Every state that
+  status counts as running counts, COMPLETING included. A rising count, such
+  as a second array element that starts while one runs, is no new start: a
+  start needs a read without a running task before it.
+- `task-failed`: `current.tasks.failed` grew, that is a task ended in a
+  terminal state other than COMPLETED (FAILED, CANCELLED, TIMEOUT,
+  OUT_OF_MEMORY, NODE_FAIL, BOOT_FAIL, DEADLINE, PREEMPTED or REVOKED), so an
+  element that the agent cancelled can give it too. It is the event of an
+  array element that fails while others run or pend, when the name stays
+  `live`; for a single job, and for the last task of an array, the `failed`
+  outcome decides first. A requeued task, or one in REQUEUE_HOLD, is pending,
+  not failed.
+- `requeue`: `current.max_restart` grew, or more tasks are in REQUEUE_HOLD in
+  `current.tasks.by_state`.
+  - The restart count comes from accounting, which keeps one row per attempt,
+    with Restarts 0, 1, and so on
+    ([observed](validation/observed-slurm.md#accounting)). A requeue (a
+    preemption that requeues, `scontrol requeue`, `shk requeue --self`, a node
+    failure of a job with Requeue) therefore shows once accounting lists the
+    new attempt; until then the read shows the task pending again with the
+    same `max_restart`, and no event. When accounting lists it is inferred,
+    not observed: on Marlowe a requeued job became eligible 121 s after the
+    requeue ([observed](validation/observed-marlowe.md#second-attempt)), and
+    windowed accounting appears to select jobs by eligible time
+    ([inference](validation/observed-slurm.md#accounting)). By that inference
+    `requeue` comes at the first read made about 2 minutes or longer after
+    the requeue, before or together with the restart's `start`.
+  - A task newly in REQUEUE_HOLD counts at the first read that shows it,
+    whether or not `max_restart` grew. On Marlowe, MaxBatchRequeue puts a job
+    in REQUEUE_HOLD
+    ([Slurm source, not observed](validation/observed-marlowe.md#signals-and-requeues-in-slurms-source)).
+    If `max_restart` rises later for the same held task, `requeue` comes once
+    more, and the reply shows the same hold with `max_restart` one higher. A
+    job held after a failed launch reads PENDING, with its reason in
+    `status --details`
+    ([observed in a Marlowe queue snapshot](validation/observed-marlowe.md#partitions-qos-and-accounts)),
+    and gives `requeue` only through `max_restart`. Releasing a hold lowers
+    the REQUEUE_HOLD count, which is no event.
+  - For an array, `max_restart` is the highest restart count over its tasks,
+    so `requeue` comes when a task reaches a restart count that no task of
+    the job had (the array's first requeue, then each new highest count) or
+    newly enters REQUEUE_HOLD; another task's requeue to a count already
+    reached gives no event.
+
+`--wake-on` adds no read and changes neither the delay nor its cuts, so an
+event is seen at the first read after it. A job that pends unchanged is read
+at the doubled delay, so its `start` can come up to that delay late: at most
+30 minutes, or `--interval` when that is longer. Running work is read every
+`--interval`.
+
+These give no event, although the reply's cumulative fields
+(`current.tasks.running`, `current.tasks.failed`, `current.max_restart` and
+`current.tasks.by_state`) still show them:
+
+- a start before the wait's first read, which comes 60 s after the wait
+  starts (a Marlowe CPU job started 21 s after its submit,
+  [observed](validation/observed-marlowe.md#from-the-workstation));
+- any change between one wait's last read and the next wait's first read,
+  which that wait takes as its baseline;
+- a task that started and ended between two reads: no `start`, although a
+  failure still gives `task-failed`;
+- a requeue whose new attempt accounting lists only after the wait's last
+  read, as when the wait ends for another reason within about 2 minutes of
+  the requeue: the next wait's first read can already show the new restart
+  count, and often the restart, as its baseline.
+
+The same wait started again after `changed` is not woken by what woke the
+previous one, since its first read is its baseline.
+
 ### Reply
 
 The reply is the last read's `status` reply, unchanged (`executor`, the site
@@ -754,10 +841,19 @@ fields, `user`, `host`, `queried_at`, `next_check_after`, `names` and
 `truncated`), with `wait` added:
 
 ```text
-"wait": {"outcome": "settled" | "failed" | "anomaly" | "max_pending" | "timeout",
-         "names": [NAME, ...], "reads": N, "started_at": ISO-UTC, "timeout_at": ISO-UTC}
+"wait": {"outcome": "settled" | "failed" | "anomaly" | "max_pending" | "changed" | "timeout",
+         "names": [NAME, ...], "events": {NAME: [EVENT, ...], ...}, "reads": N,
+         "started_at": ISO-UTC, "timeout_at": ISO-UTC}
 ```
 
+- `events` is present only with `--wake-on`, at every outcome, directly after
+  `names`. It maps each name that had a requested event at the last read,
+  compared with the read before it, to its events, in the order `start`,
+  `task-failed`, `requeue`; its names follow the order of the reply's
+  top-level `names`. It is `{}` when the last read had no event, as at a
+  first read. An event seen at a read that `anomaly`, `failed`, `settled` or
+  `max_pending` decided is therefore still reported. Without `--wake-on` the
+  `wait` object has no `events` key and no outcome `changed`.
 - `reads` counts the reads of this wait, the last one included.
 - `started_at` and `timeout_at` have the format of `queried_at`
   (`YYYY-MM-DDTHH:MM:SSZ`, UTC).
@@ -771,7 +867,19 @@ fields, `user`, `host`, `queried_at`, `next_check_after`, `names` and
 | `failed` | a listed name is `failed` (with `--all`, one that the wait saw `live`) | those names | 0 |
 | `settled` | no listed name is `live` | `[]` | 0 |
 | `max_pending` | a live name has had no running task for `--max-pending` | those names | 0 |
+| `changed` | with `--wake-on`, a listed name had a requested event since the previous read | the names in `wait.events` | 0 |
 | `timeout` | less than 60 s remain before `timeout_at` | `[]` | 0 |
+
+For example, a wait with `--wake-on task-failed --wake-on requeue` on an array
+in which, since the previous read, one element ran out of memory and another
+was requeued to a restart count no element had, while the rest still run or
+pend:
+
+```text
+"wait": {"outcome": "changed", "names": ["shk.demo.sweep.0123456789"],
+         "events": {"shk.demo.sweep.0123456789": ["task-failed", "requeue"]},
+         "reads": 2, "started_at": "2026-12-02T10:00:00Z", "timeout_at": "2026-12-02T22:00:00Z"}
+```
 
 Since `wait` dispatches nothing, no outcome is ever unknown: it has no exit 5.
 
@@ -791,10 +899,20 @@ reply and nothing else. At most one wait runs at a time, over every name to
 watch (repeat `--task`, or `--all`); after a further submit the agent lets the
 running wait end, or stops it and starts one wait over all names. A restarted
 wait with `--task` reports a name that failed in between at its first read;
-one with `--all` does not. A wait belongs to the attended session that started
-it. It is never detached so that it outlives the session (`nohup`, `setsid`,
-`&`, a `tmux` or `screen` session left running, cron) and never used to prompt
-an agent again; see the rules.
+one with `--all` does not. With `--wake-on` the agent acts on `wait.events`
+after every outcome, together with the outcome's own action, and compares each
+reply with the one it last acted on (`current.tasks.failed`,
+`current.max_restart`, REQUEUE_HOLD in `current.tasks.by_state`), since a
+change before a wait's first read wakes no one. It then starts the next wait
+over the names it still waits for, by repeated `--task` or `--name`, never
+`--all`, with only the events it still acts on (no `task-failed` once it lets
+a failing array finish, which still ends `failed`) and with what is left of a
+`--max-pending` bound, at least `1m`, counted from the `queried_at` of the
+first reply that showed the name pending: each wait counts the bound from its
+own first read, so frequent wakes would otherwise postpone it. A wait belongs
+to the attended session that started it. It is never detached so that it
+outlives the session (`nohup`, `setsid`, `&`, a `tmux` or `screen` session
+left running, cron) and never used to prompt an agent again; see the rules.
 Inside a Sherlock allocation a bounded deterministic controller may run
 `shk --executor local wait` ([controllers inside a job](#controllers-inside-a-job));
 no wait runs inside a Marlowe job, where it would be billed idle time: there

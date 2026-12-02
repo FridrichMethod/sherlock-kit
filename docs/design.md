@@ -29,7 +29,7 @@ default site.
 | `doctor.py` | read-only checks |
 | `spec.py`, `cpu_threads.py`, `slurm.py`, `details.py`, `node_resources.py`, `control.py` | resources (one partition or a compatible partition list), job name, sbatch argv and its optional thread-budget `env` prefix; `submit` (with the `--preflight` estimate), `status`, `cancel`, `occupancy`, `resources` (per node or `--summary`), `release`, `requeue`, `update` |
 | `cancel_pending.py` | `cancel --job-id`: the `array.sh` read before and after, the plan of each index, the one `cancel-pending.sh` request and the result of each index |
-| `wait.py` | `wait`: a bounded loop over the `status` read, with the outcome decision and the backoff |
+| `wait.py` | `wait`: a bounded loop over the `status` read, with the outcome decision, the `--wake-on` events and the backoff |
 | `usage.py` | `usage`: the one `usage.sh` read, its record parsing and association check, the sharing of the caller's runs among segments, and the priced reply |
 | `allocation.py` | local worker PID and allocation/step evidence, strict field parsing, actual resources and GPU SKU candidates of the node records |
 | `transfer.py` | `push`, payload-only `pull`, `manifest` |
@@ -563,11 +563,12 @@ job without spending a turn on each check: the harness runs the wait in the
 background and reports its exit, and the agent acts once, on the outcome. It
 keeps no state beyond one run: in memory it holds the names it saw live, since
 when each live name has shown no running task, the previous read's state,
-current job id and task counts per name, and the current delay; nothing is
-written. The loop ends by itself, at the first of an anomaly (exit 6), a
-failure of a name it saw live, no live name, the optional `--max-pending`
-bound and the required `--timeout` of at most 168 hours. Its reads are at
-least 60 s apart by construction, and its first read comes at least 60 s
+current job id and task counts per name, with `--wake-on` each name's current
+job at the previous read, and the current delay; nothing is written. The loop
+ends by itself, at the first of an anomaly (exit 6), a failure of a name it
+saw live, no live name, the optional `--max-pending` bound, with `--wake-on` a
+requested event, and the required `--timeout` of at most 168 hours. Its reads
+are at least 60 s apart by construction, and its first read comes at least 60 s
 after the reply before it: it sleeps 60 s before that read, the delay starts
 at `--interval` (5 minutes by default, at least 1 minute) and doubles, up to
 30 minutes or the interval, while nothing runs and nothing changes, a sleep
@@ -575,10 +576,24 @@ cut short so that the next read falls on a `--max-pending` bound is still at
 least 60 s, and the wait ends before a sleep shorter than 60 s. The decision
 order wakes the agent as soon as it is
 needed: an anomaly first, then a failure, which ends the wait even while other
-names are still live, then the settled case and the two bounds. A read error
-ends the wait with that error and exit code, never retried, as for
-`status`. The clock and the sleep come from `Context`, so tests drive the loop
-without waiting.
+names are still live, then the settled case, the `--max-pending` bound, a
+requested event and the timeout. A read error ends the wait with that error
+and exit code, never retried, as for `status`. The clock and the sleep come
+from `Context`, so tests drive the loop without waiting.
+
+The events of `--wake-on` (`start`, `task-failed`, `requeue`) are edges: a
+change of one name's current job, with the same job id, between two
+consecutive reads of one wait (a running task after none, more failed tasks,
+a higher `max_restart` or more tasks in REQUEUE_HOLD). They are not levels
+because the agent starts a new wait after each wake: a level (a failed task
+of a live array, a running job, a held task) would wake every such wait at its
+first read, and waiting would turn into a poll once a minute. The terminal
+outcomes stay levels. The `--max-pending` bound comes before an event, so that
+a bound reached at the read of an event is reported rather than counted again
+by the next wait, and the reply carries the last read's events at every
+outcome, so that an event seen at a read that another outcome decided is not
+left to the next wait's baseline. The option adds no read and changes no
+delay.
 
 `cancel` resolves one name and cancels only its live jobs (`scancel` scoped by
 user and name), reporting the job ids and `next_check_after`. A guard that
@@ -822,7 +837,17 @@ The pull contract is payload-only:
   counts as never running for `--max-pending`; with `--all`, a name that failed
   before the first read does not give `failed` (with `--task` or `--name` any
   listed failed name does); and a name that failed and was resubmitted between
-  two reads reads as live.
+  two reads reads as live. The `--wake-on` events compare two reads of one
+  wait: a start before a wait's first read, any change between two waits and
+  a requeue that accounting lists only after the last read (about 2 minutes
+  after the requeue, inferred from an observation on Marlowe) fall into the
+  next wait's baseline, and a task that ran only between two reads gives no
+  `start`. For an array a requeue counts only at a new highest restart count
+  or a new REQUEUE_HOLD; one hold can give `requeue` twice, at the hold and
+  again if `max_restart` rises for it later. Each wait counts `--max-pending`
+  anew, so frequent wakes postpone a bound that the agent does not carry
+  over, and an `--all` wait started after a wake does not report a name that
+  failed before its first read.
 - A master can die between the check and the dial; `-oProxyCommand=false` makes
   that dial fail instead of logging in, at most once per command.
 - The remote side trusts `sh`, `sha256sum` and the Slurm clients (`squeue`,

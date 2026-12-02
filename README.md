@@ -194,7 +194,7 @@ how `shk` finds the task in Slurm.
 |---|---|---|
 | Jobs | `shk submit` | Submit one logical task: offline `--dry-run`, Slurm's verdict with `--preflight` |
 | | `shk status` | State, anomalies and cost of tasks from one `squeue` and one `sacct` call |
-| | `shk wait` | Repeat the status read, at least 60 s apart and bounded by `--timeout`, until the tasks settle or one fails; one reply at the end |
+| | `shk wait` | Repeat the status read, at least 60 s apart and bounded by `--timeout`, until the tasks settle or one fails, or with `--wake-on` until a task starts, fails or is requeued; one reply at the end |
 | | `shk cancel` | Cancel the live jobs of one task or name, or with `--job-id` chosen elements of one own array that are still PENDING, matched by the controller, with a result per element |
 | | `shk release` | Release an identity-verified user hold |
 | | `shk update` | Change one field of an identity-verified job in place: a shorter time limit, the partition or the features while it pends, or an array's throttle |
