@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+`shk wait` can also end when a watched job starts, a task fails while others
+still run or pend, or a task is requeued, so that an agent waiting in the
+background is woken for it. Without the new option, `wait` behaves and replies
+as in 0.14.0. Both skills changed; the rules files did not.
+
+- `shk wait --wake-on EVENT`, repeatable, with EVENT one of `start`,
+  `task-failed` and `requeue`, adds the outcome `changed` (exit 0), decided
+  after `max_pending` and before `timeout`. It ends the wait at a read where a
+  listed name's current job, with the job id of the read before, newly has a
+  running task, has more failed tasks, or has a higher `max_restart` or more
+  tasks in REQUEUE_HOLD. A requeue shows once accounting lists its new
+  attempt, about 2 minutes after the requeue by inference from an observation
+  on Marlowe. A wait's first read is its baseline, so the same wait started
+  again after `changed` is not woken by the same change. With the option, the
+  `wait` object has `events` after `names` at every outcome: each name with an
+  event at the last read, and its events. Another value, a comma list
+  included, is a usage error (exit 2).
+
 ## 0.14.0
 
 This release adds `shk cancel --job-id`, which cancels chosen elements of an
