@@ -16,6 +16,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import timedelta
+from itertools import pairwise
 
 from fakes import SRC, install_fake_ssh, tripwire_hits
 from test_flows import NOW, Flow
@@ -100,13 +101,35 @@ class WaitFlow(Flow):
             self.assertEqual(tools, ["squeue", "sacct"] * reads)
             self.assertEqual((len(self.sleeps), self.sleeps[0]), (reads, 60))
             self.assertEqual(list(reply)[-1], "wait")
+            self.assert_wait_keys(argv, reply)
         return code, reply
 
-    def assert_outcome(self, reply, outcome, names=(), reads=1):
+    def assert_wait_keys(self, argv, reply):
+        """events follows names only with --wake-on; it lists requested events in a fixed order."""
+        keys = ["outcome", "names", "events", "reads", "started_at", "timeout_at"]
+        if "--wake-on" not in argv:
+            keys.remove("events")
+        self.assertEqual(list(reply["wait"]), keys)
+        if "events" not in keys:
+            return
+        events = reply["wait"]["events"]
+        listed = [entry["name"] for entry in reply["names"]]
+        self.assertEqual(list(events), [name for name in dict.fromkeys(listed) if name in events])
+        given = {value for option, value in pairwise(argv) if option == "--wake-on"}
+        requested = [event for event in wait.EVENTS if event in given]
+        for found in events.values():
+            self.assertTrue(found)
+            self.assertEqual(found, [event for event in requested if event in found])
+        if reply["wait"]["outcome"] == "changed":
+            self.assertEqual(list(events), reply["wait"]["names"])
+
+    def assert_outcome(self, reply, outcome, names=(), reads=1, events=None):
         found = reply["wait"]
         self.assertEqual(
             (found["outcome"], found["names"], found["reads"]), (outcome, list(names), reads), reply
         )
+        if events is not None:
+            self.assertEqual(found["events"], events, reply)
 
     def assert_status_reply(self, code, reply, *selection):
         """Without "wait", the reply is what shk status prints for the selection at that moment."""
@@ -380,6 +403,235 @@ class WaitCadence(WaitFlow):
             previous = reply
 
 
+class WaitEvents(WaitFlow):
+    """--wake-on: edges of a name's current job between two consecutive reads of one wait."""
+
+    ALL = ("--wake-on", "start", "--wake-on", "task-failed", "--wake-on", "requeue")
+
+    def test_start_wakes_once_and_the_same_wait_again_is_quiet(self):
+        job = self.slurm.add(self.name(), "PENDING")
+        argv = ("--task", "a", "--wake-on", "start")
+        changes = [None, lambda: self.slurm.set(job, "RUNNING")]
+        code, reply = self.wait(*argv, "--timeout", "4h", changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 3, {self.name(): ["start"]})
+        self.assertEqual(self.sleeps, [60, 300, 600])
+        self.assert_status_reply(code, reply, "--task", "a")
+        # The same wait again: its first read, with the job running, is its baseline.
+        code, reply = self.wait(*argv, "--timeout", "0:11:30", changes=[None, None])
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "timeout", reads=3, events={})
+
+    def test_the_first_read_is_the_baseline(self):
+        a = self.slurm.add(self.name("a"), "PENDING")
+        b = self.slurm.add(self.name("b"), "FAILED", "RUNNING", "PENDING")
+        c = self.slurm.add(self.name("c"), "RUNNING", partition="owners")
+        self.slurm.requeue(c)
+        self.slurm.set(c, "RUNNING")
+        d = self.slurm.add(self.name("d"), "RUNNING", partition="owners")
+        self.slurm.set(d, "REQUEUE_HOLD")
+        selection = ("--task", "a", "--task", "b", "--task", "c", "--task", "d", *self.ALL)
+        code, reply = self.wait(
+            *selection, "--timeout", "0:06:30", first=lambda: self.slurm.set(a, "RUNNING")
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "timeout", reads=2, events={})
+        currents = [entry["current"] for entry in reply["names"]]
+        self.assertEqual(
+            [(current["tasks"]["running"], current["tasks"]["failed"]) for current in currents[:2]],
+            [(1, 0), (1, 1)],
+        )
+        self.assertEqual(currents[2]["max_restart"], 1)
+        self.assertEqual(currents[3]["tasks"]["by_state"], {"REQUEUE_HOLD": 1})
+        changes = [lambda: self.slurm.set(b, None, "FAILED")]
+        code, reply = self.wait(*selection, "--timeout", "1h", changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(
+            reply, "changed", [self.name("b")], 2, {self.name("b"): ["task-failed"]}
+        )
+        self.assertEqual(reply["names"][1]["state"], "live")
+
+    def test_a_failed_element_of_a_live_array_wakes_and_failed_still_ends_it(self):
+        job = self.slurm.add(self.name(), "RUNNING", "RUNNING", "PENDING", "PENDING")
+        argv = ("--task", "a", "--timeout", "4h", "--wake-on", "task-failed")
+        changes = [lambda: self.slurm.set(job, "OUT_OF_MEMORY", "COMPLETED")]
+        code, reply = self.wait(*argv, changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 2, {self.name(): ["task-failed"]})
+        entry = reply["names"][0]
+        tasks = entry["current"]["tasks"]
+        self.assertEqual((entry["state"], tasks["failed"], tasks["pending"]), ("live", 1, 2))
+        # The same wait again: the rest start (start is not requested), then one more fails.
+        changes = [
+            lambda: self.slurm.set(job, None, None, "RUNNING", "RUNNING"),
+            lambda: self.slurm.set(job, None, None, "FAILED", "COMPLETED"),
+        ]
+        code, reply = self.wait(*argv, changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "failed", [self.name()], 3, {self.name(): ["task-failed"]})
+
+    def test_a_requeue_on_owners_wakes_once_and_its_restart_wakes_start(self):
+        job = self.slurm.add(self.name(), "RUNNING", partition="owners")
+        argv = ("--task", "a", "--timeout", "2h", "--wake-on", "requeue", "--wake-on", "start")
+        # squeue shows the task pending a read before accounting lists its new attempt: no event.
+        changes = [lambda: self.slurm.set(job, "PENDING"), lambda: self.slurm.requeue(job)]
+        code, reply = self.wait(*argv, changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 3, {self.name(): ["requeue"]})
+        current = reply["names"][0]["current"]
+        self.assertEqual((current["max_restart"], current["anomalies"]), (1, []))
+        code, reply = self.wait(*argv, changes=[lambda: self.slurm.set(job, "RUNNING")])
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 2, {self.name(): ["start"]})
+        # Requeued and running again between two reads: no read saw it idle, so no start.
+        changes = [lambda: (self.slurm.requeue(job), self.slurm.set(job, "RUNNING"))]
+        code, reply = self.wait(*argv, changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 2, {self.name(): ["requeue"]})
+        self.assertEqual(reply["names"][0]["current"]["max_restart"], 2)
+
+    def test_each_read_is_compared_with_the_read_before_it(self):
+        job = self.slurm.add(self.name(), "RUNNING", partition="owners")
+        # Running at the first read, idle at the second (requeue is not requested), then again.
+        changes = [lambda: self.slurm.requeue(job), lambda: self.slurm.set(job, "RUNNING")]
+        code, reply = self.wait(
+            "--task", "a", "--timeout", "0:11:30", "--wake-on", "start", changes=changes
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 3, {self.name(): ["start"]})
+
+    def test_a_second_running_element_is_no_start(self):
+        job = self.slurm.add(self.name(), "RUNNING", "PENDING")
+        changes = [lambda: self.slurm.set(job, None, "RUNNING")]
+        code, reply = self.wait(
+            "--task", "a", "--timeout", "0:06:30", "--wake-on", "start", changes=changes
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "timeout", reads=2, events={})
+        self.assertEqual(reply["names"][0]["current"]["tasks"]["running"], 2)
+
+    def test_events_come_in_a_fixed_order_and_repeats_collapse(self):
+        job = self.slurm.add(self.name(), "PENDING", partition="owners")
+        argv = ("--wake-on", "requeue", "--wake-on", "start", "--wake-on", "start")
+        changes = [
+            lambda: (
+                self.slurm.set(job, "RUNNING"),
+                self.slurm.requeue(job),
+                self.slurm.set(job, "RUNNING"),
+            )
+        ]
+        code, reply = self.wait("--task", "a", "--timeout", "2h", *argv, changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 2, {self.name(): ["start", "requeue"]})
+
+    def test_a_requeue_hold_wakes_without_a_new_restart_row(self):
+        job = self.slurm.add(self.name(), "RUNNING", partition="owners")
+        argv = ("--task", "a", "--timeout", "2h", "--wake-on", "requeue")
+        code, reply = self.wait(*argv, changes=[lambda: self.slurm.set(job, "REQUEUE_HOLD")])
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 2, {self.name(): ["requeue"]})
+        entry, current = reply["names"][0], reply["names"][0]["current"]
+        self.assertEqual(
+            (entry["state"], current["max_restart"], current["tasks"]["by_state"]),
+            ("live", 0, {"REQUEUE_HOLD": 1}),
+        )
+
+    def test_an_array_wakes_on_requeue_only_at_a_new_highest_restart_count(self):
+        job = self.slurm.add(self.name(), "RUNNING", "RUNNING", "RUNNING", partition="owners")
+        argv = ("--task", "a", "--timeout", "0:11:30", "--wake-on", "requeue")
+        changes = [lambda: (self.slurm.requeue(job, 0), self.slurm.set(job, "RUNNING"))]
+        code, reply = self.wait(*argv, changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name()], 2, {self.name(): ["requeue"]})
+        # A second element's first requeue: the array's highest restart count stays 1.
+        changes = [
+            lambda: (self.slurm.requeue(job, 2), self.slurm.set(job, None, None, "RUNNING")),
+            None,
+        ]
+        code, reply = self.wait(*argv, changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "timeout", reads=3, events={})
+        self.assertEqual(reply["names"][0]["current"]["max_restart"], 1)
+
+    def test_higher_outcomes_keep_the_events_of_their_read(self):
+        a = self.slurm.add(self.name("a"), "RUNNING")
+        b = self.slurm.add(self.name("b"), "PENDING")
+        argv = ("--task", "a", "--task", "b", "--timeout", "2h", "--wake-on", "start")
+        changes = [lambda: (self.slurm.set(a, "FAILED"), self.slurm.set(b, "RUNNING"))]
+        code, reply = self.wait(*argv, changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "failed", [self.name("a")], 2, {self.name("b"): ["start"]})
+        owners = self.slurm.add(self.name("o"), "RUNNING", partition="owners")
+        changes = [lambda: (self.slurm.requeue(owners), self.slurm.set(owners, "COMPLETED"))]
+        code, reply = self.wait(
+            "--task", "o", "--timeout", "2h", "--wake-on", "requeue", changes=changes
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "settled", [], 2, {self.name("o"): ["requeue"]})
+        normal = self.slurm.add(self.name("n"), "RUNNING")  # normal never preempts: an anomaly
+        changes = [lambda: self.slurm.requeue(normal)]
+        code, reply = self.wait(
+            "--task", "n", "--timeout", "2h", "--wake-on", "requeue", changes=changes
+        )
+        self.assertEqual(code, 6)
+        self.assert_outcome(reply, "anomaly", [self.name("n")], 2, {self.name("n"): ["requeue"]})
+
+    def test_max_pending_comes_before_changed_and_changed_before_timeout(self):
+        self.slurm.add(self.name("a"), "PENDING")
+        b = self.slurm.add(self.name("b"), "PENDING")
+        argv = ("--task", "a", "--task", "b", "--max-pending", "20m", "--wake-on", "start")
+        changes = [None, None, lambda: self.slurm.set(b, "RUNNING")]
+        code, reply = self.wait(*argv, "--timeout", "2h", changes=changes)
+        self.assertEqual(code, 0)
+        # b starts at the read on a's bound: both reach the agent.
+        self.assert_outcome(reply, "max_pending", [self.name("a")], 4, {self.name("b"): ["start"]})
+        self.assertEqual(self.sleeps, [60, 300, 600, 300])
+        c = self.slurm.add(self.name("c"), "PENDING")
+        changes = [lambda: self.slurm.set(c, "RUNNING")]
+        code, reply = self.wait(
+            "--task", "c", "--timeout", "0:06:30", "--wake-on", "start", changes=changes
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "changed", [self.name("c")], 2, {self.name("c"): ["start"]})
+        # 30 s before timeout_at, where timeout would apply too: changed comes first.
+        self.assertEqual((reply["queried_at"], reply["wait"]["timeout_at"]), (iso(1620), iso(1650)))
+
+    def test_a_new_job_id_or_a_newly_listed_name_is_a_baseline(self):
+        job = self.slurm.add(self.name(), "PENDING")
+        added = []
+        changes = [
+            lambda: (
+                self.slurm.set(job, "CANCELLED"),
+                added.append(self.slurm.add(self.name(), "RUNNING")),
+            )
+        ]
+        code, reply = self.wait(
+            "--task", "a", "--timeout", "0:06:30", "--wake-on", "start", changes=changes
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "timeout", reads=2, events={})
+        current = reply["names"][0]["current"]
+        self.assertEqual((current["job_id"], current["tasks"]["running"]), (str(added[0]), 1))
+        changes = [lambda: self.slurm.add(self.name("later"), "RUNNING", "PENDING")]
+        code, reply = self.wait(
+            "--all", "--timeout", "0:06:30", "--wake-on", "start", changes=changes
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "timeout", reads=2, events={})
+        self.assertEqual(
+            [entry["name"] for entry in reply["names"]], sorted([self.name(), self.name("later")])
+        )
+
+    def test_only_requested_events_wake(self):
+        job = self.slurm.add(self.name(), "PENDING", partition="owners")
+        changes = [lambda: self.slurm.set(job, "RUNNING")]
+        code, reply = self.wait(
+            "--task", "a", "--timeout", "0:06:30", "--wake-on", "requeue", changes=changes
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "timeout", reads=2, events={})
+
+
 class WaitArguments(WaitFlow):
     def test_durations_are_checked_before_any_read(self):
         cases = (
@@ -454,8 +706,24 @@ class WaitArguments(WaitFlow):
                 self.assertEqual((code, reply["error"]), (1, "spec_invalid"))
         self.assertEqual(self.slurm.calls(), [])
         status, waits = self.options("status"), self.options("wait")
-        self.assertEqual(waits - status, {"--timeout", "--interval", "--max-pending"})
+        self.assertEqual(waits - status, {"--timeout", "--interval", "--max-pending", "--wake-on"})
         self.assertEqual(status - waits, {"--job-id", "--details"})
+
+    def test_wake_on_takes_only_its_events_before_any_read(self):
+        cases = (("stop",), ("start,requeue",), ("Start",), ("start", "--wake-on"), ())
+        for values in cases:
+            with self.subTest(values=values):
+                out, err = io.StringIO(), io.StringIO()
+                argv = ["wait", "--task", "a", "--timeout", "1h", "--wake-on", *values]
+                with (
+                    redirect_stdout(out),
+                    redirect_stderr(err),
+                    self.assertRaises(SystemExit) as caught,
+                ):
+                    cli.main(argv, modules=list(self.modules), context=self.context())
+                self.assertEqual((caught.exception.code, out.getvalue()), (2, ""))
+                self.assertIn("argument --wake-on: ", err.getvalue())
+        self.assertEqual(self.slurm.calls(), [])
 
     def options(self, command):
         parser = cli.build_parser(list(self.modules))
@@ -540,6 +808,16 @@ class MarloweWait(OnMarlowe, WaitFlow):
         self.assertEqual(reply["names"][0]["current"]["anomalies"], [])  # preempt requeues
         dials = [call[-2] for call in self.fake.calls() if "-O" not in call]
         self.assertEqual(dials, ["marlowe-plain"] * 4)
+        self.assert_status_reply(code, reply, "--task", "train-a")
+
+    def test_a_marlowe_preemption_wakes_with_requeue(self):
+        job = self.slurm.add(MARLOWE_NAME, "RUNNING", partition="preempt")
+        argv = ("--task", "train-a", "--timeout", "1h", "--wake-on", "requeue")
+        code, reply = self.wait(*argv, changes=[lambda: self.slurm.requeue(job)])
+        self.assertEqual((code, reply["site"]), (0, "marlowe"))
+        self.assert_outcome(reply, "changed", [MARLOWE_NAME], 2, {MARLOWE_NAME: ["requeue"]})
+        current = reply["names"][0]["current"]
+        self.assertEqual((current["max_restart"], current["anomalies"]), (1, []))  # preempt
         self.assert_status_reply(code, reply, "--task", "train-a")
 
 

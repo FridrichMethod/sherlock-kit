@@ -15,6 +15,10 @@ earlier wait). After each read it decides, in this order:
 - max_pending (with --max-pending): a live name whose current job had no running task at every
   read since the wait first read it so, for at least that long on Context.clock; a read with a
   running task resets the name;
+- changed (with --wake-on): a name had a requested event since the previous read of this wait,
+  with the same current job id at both reads: a running task after none (start), more failed
+  tasks (task-failed), or a higher max_restart or more tasks in REQUEUE_HOLD (requeue); the
+  first read of a wait, and of a job in it, is the baseline and has no event;
 - timeout: less than 60 s are left before --timeout ends.
 
 Otherwise it sleeps for the delay, cut to what is left before the deadline and, with
@@ -26,9 +30,10 @@ which no listed name has a running task and every name kept its state, current j
 counts, the delay doubles, up to max(30 min, --interval), and any other read resets it to
 --interval; the cuts leave the delay itself unchanged. A ShkError of a read ends the wait with
 that error and exit code, without a retry. The reply, printed once at the end, is the last read's
-status reply unchanged plus "wait": {outcome, names, reads, started_at, timeout_at}. wait
-dispatches no mutation and writes nothing, here or remotely; what it remembers between reads
-lives only in this process.
+status reply unchanged plus "wait": {outcome, names, reads, started_at, timeout_at}, with
+--wake-on also "events" after names: {name: [event, ...]} of the last read, at every outcome.
+wait dispatches no mutation and writes nothing, here or remotely; what it remembers between
+reads, the previous read's current job per name included, lives only in this process.
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ LEAST = timedelta(minutes=1)
 MAX_TIMEOUT = timedelta(hours=168)
 BACKOFF_CAP = timedelta(minutes=30)
 BEYOND = MAX_TIMEOUT + LEAST  # acts as any longer --interval or --max-pending: no wait lasts longer
+EVENTS = ("start", "task-failed", "requeue")  # the order of a name's events in the reply
 
 
 def register(subparsers: Subparsers) -> None:
@@ -73,6 +79,15 @@ def register(subparsers: Subparsers) -> None:
         metavar="DUR",
         help="at least 1m: end when a live name has had no running task for this long",
     )
+    parser.add_argument(
+        "--wake-on",
+        action="append",
+        choices=EVENTS,
+        metavar="EVENT",
+        help="repeatable; also end (outcome changed) when, since the previous read, a name's "
+        "current job has a running task after none (start), more failed tasks (task-failed), "
+        "or a higher max_restart or more tasks in REQUEUE_HOLD (requeue)",
+    )
     parser.set_defaults(handler=wait)
 
 
@@ -95,16 +110,37 @@ class _Watch:
     interval: timedelta
     max_pending: timedelta | None
     listed: bool  # --task or --name: every failed name counts; --all: only one seen live
+    wake_on: frozenset[str] = frozenset()  # the requested EVENTS
     seen_live: set[str] = field(default_factory=set)
     idle_since: dict[str, datetime] = field(default_factory=dict)  # live without a running task
     observed: list[tuple[Any, ...]] | None = None  # what the backoff compares, per name
     delay: timedelta = timedelta(0)
+    previous: dict[str, Any] = field(default_factory=dict)  # name -> current of the last read
+    events: dict[str, list[str]] = field(default_factory=dict)  # of the last read
+
+    def compare(self, entries: list[dict[str, Any]]) -> dict[str, list[str]]:
+        """The requested events of each name since the previous read, which this read replaces."""
+        events: dict[str, list[str]] = {}
+        for entry in entries:
+            now, before = entry["current"], self.previous.get(entry["name"])
+            if not (now and before and now["job_id"] == before["job_id"]):
+                continue  # the first read of this job in this wait: its baseline
+            seen = {
+                "start": now["tasks"]["running"] > 0 and before["tasks"]["running"] == 0,
+                "task-failed": now["tasks"]["failed"] > before["tasks"]["failed"],
+                "requeue": now["max_restart"] > before["max_restart"] or _held(now) > _held(before),
+            }
+            if found := [event for event in EVENTS if event in self.wake_on and seen[event]]:
+                events[entry["name"]] = found
+        self.previous = {entry["name"]: entry["current"] for entry in entries if entry["current"]}
+        return events
 
     def decide(
         self, read: Outcome, now: datetime, deadline: datetime
     ) -> tuple[str, list[str]] | None:
         """The outcome of this read and its names, or None to read again."""
         entries = read.payload["names"]
+        self.events = self.compare(entries)
         if read.code == EXIT_ANOMALY:
             return "anomaly", [
                 entry["name"]
@@ -131,6 +167,8 @@ class _Watch:
         stuck = [name for name, since in self.idle_since.items() if now - since >= limit]
         if stuck:
             return "max_pending", stuck
+        if self.events:
+            return "changed", list(self.events)
         if deadline - now < slurm.CADENCE:
             return "timeout", []
         return None
@@ -158,13 +196,19 @@ class _Watch:
         return max(self.max_pending - idle, slurm.CADENCE)
 
 
+def _held(current: dict[str, Any]) -> int:
+    """The number of tasks of a current job that read REQUEUE_HOLD."""
+    return int(current["tasks"]["by_state"].get("REQUEUE_HOLD", 0))
+
+
 def wait(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk wait`: read, decide and sleep until an outcome; the module docstring gives the order."""
     timeout = duration("--timeout", args.timeout, "1m to 168h", MAX_TIMEOUT)
     interval = duration("--interval", args.interval, "at least 1m")
     pending = args.max_pending
     max_pending = None if pending is None else duration("--max-pending", pending, "at least 1m")
-    watch = _Watch(interval, max_pending, listed=not args.all)
+    wake_on = frozenset(args.wake_on or ())
+    watch = _Watch(interval, max_pending, listed=not args.all, wake_on=wake_on)
     read = slurm.status_reader(args, ctx)
     started = ctx.clock()
     deadline = started + timeout
@@ -177,9 +221,10 @@ def wait(args: argparse.Namespace, ctx: Context) -> Outcome:
         decided = watch.decide(found, now, deadline)
         if decided is not None:
             outcome, names = decided
-            summary = {
-                "outcome": outcome,
-                "names": names,
+            summary: dict[str, Any] = {"outcome": outcome, "names": names}
+            if wake_on:
+                summary["events"] = watch.events
+            summary |= {
                 "reads": reads,
                 "started_at": slurm._iso(started),
                 "timeout_at": slurm._iso(deadline),
