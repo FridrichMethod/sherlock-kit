@@ -45,7 +45,7 @@ shk status (--task T [--task T ...] [--campaign C [--campaign C ...]] [--run-dir
            [--since DAYS] [--details]
            (--campaign once for every --task, or once per --task; --run-dir once per --task, or not at all)
 shk wait (--task T [--task T ...] [--campaign C [--campaign C ...]] [--run-dir PATH [--run-dir PATH ...]] | --name NAME [--name NAME ...] | --all)
-         [--since DAYS] --timeout DUR [--interval DUR] [--max-pending DUR] [--wake-on EVENT ...]
+         [--since DAYS] --timeout DUR [--interval DUR] [--max-pending DUR] [--wake-on EVENT [--wake-on EVENT ...]]
 shk cancel (--task T [--campaign C] | --name NAME)
 shk cancel --job-id N --expect-name NAME --expect-token TOKEN --indices LIST --pending [--never-started] [--dry-run]
 shk push LOCAL REMOTE [--anywhere]
@@ -917,7 +917,11 @@ ends `failed`) and with the same `--max-pending` as before, never what is
 left of it: each wait counts the bound from its own first read, so a wake
 postpones it for a name that still has no running task, and a name kept after
 `max_pending` is reported again one bound later, while a bound cut to what is
-left would end the next wait within minutes. A wait belongs
+left would end the next wait within minutes. The count restarts with every
+wait, after a `timeout` too, so a wait ends `max_pending` only if its
+`--timeout` is at least a minute longer than `--max-pending`; an agent whose
+waits are shorter (a foreground wait within a tool-call limit) judges the
+pending time from the replies' `queried_at` instead. A wait belongs
 to the attended session that started it. It is never detached so that it
 outlives the session (`nohup`, `setsid`, `&`, a `tmux` or `screen` session
 left running, cron) and never used to prompt an agent again; see the rules.
