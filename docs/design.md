@@ -842,12 +842,14 @@ The pull contract is payload-only:
   a requeue that accounting lists only after the last read (about 2 minutes
   after the requeue, inferred from an observation on Marlowe) fall into the
   next wait's baseline, and a task that ran only between two reads gives no
-  `start`. For an array a requeue counts only at a new highest restart count
-  or a new REQUEUE_HOLD; one hold can give `requeue` twice, at the hold and
-  again if `max_restart` rises for it later. Each wait counts `--max-pending`
-  anew, so frequent wakes postpone a bound that the agent does not carry
-  over, and an `--all` wait started after a wake does not report a name that
-  failed before its first read.
+  `start`, nor does a restart that no read of the wait saw with no task of
+  the job running (a task requeued and running again between two reads, an
+  array element restarted while others run). For an array a requeue counts
+  only at a new highest restart count or a new REQUEUE_HOLD; one hold can
+  give `requeue` twice, at the hold and again if `max_restart` rises for it
+  later. Each wait counts `--max-pending` anew, so frequent wakes postpone a
+  bound that the agent does not carry over, and an `--all` wait started after
+  a wake does not report a name that failed before its first read.
 - A master can die between the check and the dial; `-oProxyCommand=false` makes
   that dial fail instead of logging in, at most once per command.
 - The remote side trusts `sh`, `sha256sum` and the Slurm clients (`squeue`,

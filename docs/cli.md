@@ -791,7 +791,9 @@ count, and a name can have several at one read:
     windowed accounting appears to select jobs by eligible time
     ([inference](validation/observed-slurm.md#accounting)). By that inference
     `requeue` comes at the first read made about 2 minutes or longer after
-    the requeue, before or together with the restart's `start`.
+    the requeue, and no later than the restart's `start`. That `start` comes
+    only when a read of the wait between the requeue and the restart showed
+    no task of the job running; the list below gives the cases without it.
   - A task newly in REQUEUE_HOLD counts at the first read that shows it,
     whether or not `max_restart` grew. On Marlowe, MaxBatchRequeue puts a job
     in REQUEUE_HOLD
@@ -826,6 +828,10 @@ These give no event, although the reply's cumulative fields
   which that wait takes as its baseline;
 - a task that started and ended between two reads: no `start`, although a
   failure still gives `task-failed`;
+- a restart that no read of the wait saw with no task of the job running: a
+  task requeued and started again between two reads gives `requeue` without
+  `start`, and an array element restarted while other elements run gives no
+  `start`;
 - a requeue whose new attempt accounting lists only after the wait's last
   read, as when the wait ends for another reason within about 2 minutes of
   the requeue: the next wait's first read can already show the new restart
@@ -901,14 +907,16 @@ running wait end, or stops it and starts one wait over all names. A restarted
 wait with `--task` reports a name that failed in between at its first read;
 one with `--all` does not. With `--wake-on` the agent acts on `wait.events`
 after every outcome, together with the outcome's own action, and compares each
-reply with the one it last acted on (`current.tasks.failed`,
-`current.max_restart`, REQUEUE_HOLD in `current.tasks.by_state`), since a
-change before a wait's first read wakes no one. It then starts the next wait
-over the names it still waits for, by repeated `--task` or `--name`, never
-`--all`, with only the events it still acts on (no `task-failed` once it lets
-a failing array finish, which still ends `failed`) and with what is left of a
-`--max-pending` bound, at least `1m`, counted from the `queried_at` of the
-first reply that showed the name pending: each wait counts the bound from its
+reply with the one it last acted on (`current.tasks.running`,
+`current.tasks.failed`, `current.max_restart`, REQUEUE_HOLD in
+`current.tasks.by_state`), since a change before a wait's first read wakes no
+one. It then starts the next wait over the names it still waits for, by
+repeated `--task` or `--name`, never `--all`, with only the events it still
+acts on (no `task-failed` once it lets a failing array finish, which still
+ends `failed`) and with what is left of a `--max-pending` bound, at least
+`1m`, counted as the wait counts it: from the `queried_at` of the first reply
+that showed the name with no running task (`current.tasks.running` 0) after
+the last reply, if any, that showed one. Each wait counts the bound from its
 own first read, so frequent wakes would otherwise postpone it. A wait belongs
 to the attended session that started it. It is never detached so that it
 outlives the session (`nohup`, `setsid`, `&`, a `tmux` or `screen` session
