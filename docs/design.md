@@ -1,4 +1,4 @@
-# Design (0.14.0)
+# Design (0.15.0)
 
 `shk` is a thin, stateless interface between an agent and Sherlock's Slurm and
 filesystems. It answers three questions with as little machinery as possible:
@@ -840,12 +840,13 @@ The pull contract is payload-only:
   two reads reads as live. The `--wake-on` events compare two reads of one
   wait: a start before a wait's first read, any change between two waits and
   a requeue that accounting lists only after the last read (about 2 minutes
-  after the requeue, inferred from an observation on Marlowe) fall into the
-  next wait's baseline, and a task that ran only between two reads gives no
-  `start`, nor does a restart that no read of the wait saw with no task of
-  the job running (a task requeued and running again between two reads, an
-  array element restarted while others run). For an array a requeue counts
-  only at a new highest restart count or a new REQUEUE_HOLD; one hold can
+  after the requeue: between 95 and 216 s in one observation on Sherlock)
+  fall into the next wait's baseline, and a task that ran only between two
+  reads gives no `start`, nor does a restart that no read of the wait saw
+  with no task of the job running (a task requeued and running again between
+  two reads, an array element restarted while others run). For an array a
+  requeue counts only at a new highest restart count or a new REQUEUE_HOLD;
+  one hold can
   give `requeue` twice, at the hold and again if `max_restart` rises for it
   later. Each wait counts `--max-pending` anew, so frequent wakes postpone a
   bound that the agent does not carry over, and an `--all` wait started after

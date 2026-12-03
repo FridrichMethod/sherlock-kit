@@ -89,7 +89,7 @@ or install it into the project's environment (venv or Conda) directly:
 pip install 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'
 ```
 
-`shk --version` then prints `sherlock-kit 0.14.0 (git <commit>)`, the newest
+`shk --version` then prints `sherlock-kit 0.15.0 (git <commit>)`, the newest
 commit of `main`. `[tool.sherlock-kit]` (step 2 below) describes the project.
 Upgrade with `uv sync --upgrade-package sherlock-kit` in a uv project, or with
 `--force-reinstall --no-deps` added to the `pip install` above: without those

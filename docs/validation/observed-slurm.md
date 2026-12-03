@@ -413,6 +413,37 @@ exceeds the job's memory; `ssh` from one compute node to another; and
   task 0, and `shk status` reported no anomaly on `owners` (verified live with
   the 0.5.0 fix tree).
 
+## Waiting with wake events
+
+Two CPU-only jobs, each released from a hold after the first read of a
+`shk wait --interval 1m` that ran in the background, each change made with
+`scancel --batch --signal` after the first read of the wait meant to see it
+(verified live with 0.15.0).
+
+- A 2-element array on `normal`: with `--wake-on start --wake-on task-failed`
+  the wait ended `changed` with `start` at the first read that showed both
+  elements running, 3 min 47 s after they started: while the array pended,
+  the delay had doubled to 4 minutes. A second wait with
+  `--wake-on task-failed` ended `changed` with `task-failed` at its next read,
+  37 s after element 0 ended FAILED (exit 1), with element 1 still running and
+  the name `live`. A third wait without `task-failed` ended `failed`, with
+  `events` `{}`, at its first read after element 1 completed.
+- A job on `owners` that ran `shk requeue --self`: the reply was `requeued`
+  and Slurm logged `CANCELLED ... DUE TO JOB REQUEUE` in the same second. A
+  wait with `--wake-on requeue`, started while the job ran, had no event at
+  its reads 34 s and 95 s after the requeue (the task pending again,
+  `max_restart` 0) and ended `changed` with `requeue` at the read 216 s after
+  it (`max_restart` 1, the task still pending). The two middle read times
+  follow from the wait's backoff rule and its read count; the wait prints
+  only its last read. The second attempt started 116 s later on another node;
+  a wait started after the wake with `--wake-on start --wake-on requeue` ended
+  with `start` alone, and the next one `settled` with the name `done` and no
+  anomaly. Accounting held a REQUEUED attempt (Restarts 0) and a COMPLETED one
+  (Restarts 1) whose Submit was 12 s after the requeue. This bounds the lag
+  between a requeue and accounting's row for the new attempt at 95 to 216 s,
+  consistent with the 121 s to eligibility
+  [seen on Marlowe](observed-marlowe.md#second-attempt).
+
 ## Partition tiers and preemption
 
 Read on 2026-11-25 from a workstation over the control master, with

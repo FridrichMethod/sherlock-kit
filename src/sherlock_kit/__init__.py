@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"
 DIST = "sherlock-kit"
 
 

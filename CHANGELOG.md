@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 `shk wait` can also end when a watched job starts, a task fails while others
 still run or pend, or a task is requeued, so that an agent waiting in the
 background is woken for it. Without the new option, `wait` behaves and replies
-as in 0.14.0. Both skills changed; the rules files did not.
+as in 0.14.0, and no other command, option or reply key changed. Both skills
+changed; the rules files did not. The three events ran live on Sherlock (CPU
+only): `start` of a released job, `task-failed` of an array element while the
+other ran, and `requeue` after `shk requeue --self` on `owners`.
 
 - `shk wait --wake-on EVENT`, repeatable, with EVENT one of `start`,
   `task-failed` and `requeue`, adds the outcome `changed` (exit 0), decided
@@ -13,12 +16,13 @@ as in 0.14.0. Both skills changed; the rules files did not.
   listed name's current job, with the job id of the read before, newly has a
   running task, has more failed tasks, or has a higher `max_restart` or more
   tasks in REQUEUE_HOLD. A requeue shows once accounting lists its new
-  attempt, about 2 minutes after the requeue by inference from an observation
-  on Marlowe. A wait's first read is its baseline, so the same wait started
-  again after `changed` is not woken by the same change. With the option, the
-  `wait` object has `events` after `names` at every outcome: each name with an
-  event at the last read, and its events. Another value, a comma list
-  included, is a usage error (exit 2).
+  attempt, about 2 minutes after the requeue: between 95 and 216 s in one
+  observation on Sherlock. A wait's first read is its baseline, so the same
+  wait started again after `changed` is not woken by the same change. With
+  the option, the `wait` object has `events` after `names` at every outcome:
+  each name with an event at the last read, and its events. Another value, a
+  comma list included, is a usage error (exit 2). The Marlowe skill names
+  0.15.0 as the version that `wait --wake-on` needs.
 
 ## 0.14.0
 

@@ -785,13 +785,17 @@ count, and a name can have several at one read:
     preemption that requeues, `scontrol requeue`, `shk requeue --self`, a node
     failure of a job with Requeue) therefore shows once accounting lists the
     new attempt; until then the read shows the task pending again with the
-    same `max_restart`, and no event. When accounting lists it is inferred,
-    not observed: on Marlowe a requeued job became eligible 121 s after the
-    requeue ([observed](validation/observed-marlowe.md#second-attempt)), and
-    windowed accounting appears to select jobs by eligible time
-    ([inference](validation/observed-slurm.md#accounting)). By that inference
-    `requeue` comes at the first read made about 2 minutes or longer after
-    the requeue, and no later than the restart's `start`. That `start` comes
+    same `max_restart`, and no event. On Sherlock, after one
+    `shk requeue --self` on `owners`, the reads 34 s and 95 s after the
+    requeue had no event and the read 216 s after it gave `requeue`, before
+    the restart
+    ([observed](validation/observed-slurm.md#waiting-with-wake-events)). On
+    Marlowe a requeued job became eligible 121 s after the requeue
+    ([observed](validation/observed-marlowe.md#second-attempt)), and windowed
+    accounting appears to select jobs by eligible time
+    ([inference](validation/observed-slurm.md#accounting)). So `requeue`
+    comes at the first read made about 2 minutes or longer after the
+    requeue, and no later than the restart's `start`. That `start` comes
     only when a read of the wait between the requeue and the restart showed
     no task of the job running; the list below gives the cases without it.
   - A task newly in REQUEUE_HOLD counts at the first read that shows it,
