@@ -25,7 +25,7 @@ default site.
 | `errors.py` | exit codes, `ShkError(code, token, message, hint)`, `Outcome(payload, code)` |
 | `config.py` | `[tool.sherlock-kit]` discovery and validation |
 | `sites.py` | the packaged site records (Sherlock, Marlowe) and the helpers that add a site to replies, hints and `next` |
-| `executor.py` | `SshExecutor` and `LocalExecutor`, the master preflight, detection, `run_program` |
+| `executor.py` | `SshExecutor` and `LocalExecutor`, the master preflight, detection, `run_program`, `command()` |
 | `partitions.py` | the packaged partition table of each site and the generated rules block |
 | `rates.py` | the packaged rate table of a site with a recharge (checked once on load, `firm_until`), the split of a usage range into segments, the site-local date, and cost and rounding |
 | `doctor.py` | read-only checks |
@@ -36,6 +36,7 @@ default site.
 | `allocation.py` | local worker PID and allocation/step evidence, strict field parsing, actual resources and GPU SKU candidates of the node records |
 | `transfer.py` | `push`, payload-only `pull`, `manifest` |
 | `install.py` | `rules`, `install-skill` |
+| `remote_exec.py` | `exec`: the `--timeout` parse, the remote argv (script or argv form, the GNU `timeout` wrapper behind a waiting `sh`, the Marlowe prelude), `site_required`, the run with inherited streams, the local backstop and the exit statuses |
 | `data/remote/*.sh` | the fixed POSIX `sh` programs run on the login node, and `site-env.sh`, the prelude for a site whose Slurm clients are not on the login `PATH`; `exec` is the one command that runs a caller's command instead |
 | `data/partitions.json`, `data/partitions-marlowe.json` | the partition table of each site |
 | `data/rates-marlowe.json` | Marlowe's rate table, read by `rates.py` |
@@ -131,15 +132,20 @@ captured: nothing is parsed, filtered or wrapped in JSON, so the Sherlock
 banner reaches the caller on stderr unchanged (site rule 12), and nothing is
 written locally.
 
-The remote argv runs under GNU `timeout --kill-after=10s SECONDS`
-(`--timeout`, default 120 s), which signals the command's process group, so
-the remote side ends by itself and leaves nothing on the login node (site
-rule 1). A local backstop kills the local process group when the child
-outlives that bound plus the connect timeout and a margin, and reports that
-the remote side may still be running. On Marlowe the site prelude
-([remote environment](#remote-environment)) runs in front, in both
-executors, so the Slurm clients and `SLURM_CONF` are there in both forms;
-whether a login `bash -l` keeps the appended `PATH` entry is not observed.
+The remote argv runs as
+`sh -c 'timeout "$@"; exit' shk-exec --kill-after=10s SECONDS ARGV...`
+(`--timeout`, default 120 s): GNU `timeout` signals the command's process
+group, so the remote side ends by itself and leaves nothing on the login node
+(site rule 1). The waiting `sh` outlives the KILL that `timeout` sends its own
+process group and exits 137, an ordinary exit status that sshd passes on; the
+ssh client would turn a death by signal into 255. The `; exit` keeps a `sh`
+that is bash from replacing itself with `timeout`. A local backstop kills the
+local process group when the child outlives that bound plus the connect
+timeout and a margin, and reports that the remote side may still be running.
+On Marlowe the site prelude ([remote environment](#remote-environment)) runs
+in front, in both executors, so the Slurm clients and `SLURM_CONF` are there
+in both forms; whether a login `bash -l` keeps the appended `PATH` entry is
+not observed.
 
 The exit status is the remote command's, and 124 or 137 means that the
 timeout fired. A failure of `shk`'s own (`auth_required`, `unavailable`,

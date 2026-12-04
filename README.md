@@ -63,8 +63,10 @@ flowchart LR
     end
 ```
 
-- Each command runs fixed programs over the control master you opened, parses
-  their replies strictly and prints the result as one JSON document.
+- Each command except `shk exec` runs fixed programs over the control master
+  you opened, parses their replies strictly and prints the result as one JSON
+  document; `shk exec` runs the caller's command and passes its streams and
+  exit status through.
 - Data moves through the data transfer node with `rsync`; a pull is verified
   against the manifest the job wrote before it appears locally.
 - On Sherlock, on a login node or inside a job, the same programs run locally,
