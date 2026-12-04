@@ -210,6 +210,7 @@ class FrameTests(TempCase):
                 "allocation",
                 "cancel",
                 "doctor",
+                "exec",
                 "install-skill",
                 "manifest",
                 "occupancy",
