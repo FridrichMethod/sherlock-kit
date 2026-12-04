@@ -296,10 +296,10 @@ window; when it has one, it keeps that job's `done` or `failed` state and
   is refused offline, exit 1 `spec_invalid`.
 - `dev` is refused offline (exit 3 `batch_not_allowed`): Sherlock rejects every
   batch job there; `occupancy` and `resources` still read it. One command runs
-  there outside `shk` with `srun --partition=dev --time=MIN CMD`; `sh_dev`
-  opens an interactive shell and takes no command. The skill's section "Short
-  work" holds the full call from a workstation or a login node, its resources
-  and the steps after a lost call.
+  there outside `shk`'s job commands, `srun --partition=dev --time=MIN CMD`
+  through [`shk exec`](#exec); `sh_dev` opens an interactive shell and takes
+  no command. The skill's section "Short work" holds the full call from a
+  workstation or a login node, its resources and the steps after a lost call.
 - Borrowed partitions need `--courtesy-ack`; see [occupancy](#occupancy).
 
 ### GPU selection
