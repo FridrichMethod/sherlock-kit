@@ -5,7 +5,7 @@ description: Run, track, update and cancel Slurm jobs on Stanford's Marlowe clus
 
 # sherlock-kit on Marlowe (`shk --site marlowe`)
 
-`shk` submits and tracks Marlowe jobs by name and moves data over the user's `marlowe-plain` OpenSSH master. Slurm is the only source of truth; `shk` keeps no local state. Operational results print one JSON document with `schema_version: 1` on stdout; `shk rules`, `shk --version` and help print text, and usage errors print text on stderr (exit 2).
+`shk` submits and tracks Marlowe jobs by name and moves data over the user's `marlowe-plain` OpenSSH master. Slurm is the only source of truth; `shk` keeps no local state. Operational results print one JSON document with `schema_version: 1` on stdout, except `shk --site marlowe exec`, which passes a command's streams and exit status through (see Exec); `shk rules`, `shk --version` and help print text, and usage errors print text on stderr (exit 2).
 
 Every Marlowe command is `shk --site marlowe ...`. The examples below run where the Marlowe configuration is the nearest one; elsewhere add `--project-dir DIR` after `--site marlowe`. Sherlock work uses the `sherlock-kit` skill; a task lives on one cluster. This skill does not restate the rules: if they are not loaded in this session, read `shk --site marlowe rules workstation` (on a workstation) or `shk --site marlowe rules cluster` (on a Marlowe login node) first. Marlowe has no `/etc/agents`.
 
@@ -46,7 +46,7 @@ mkdir -p results
 shk --site marlowe pull /scratch/m000000/USER/demo/runs/NAME/out results/NAME
 ```
 
-- `--dry-run` is offline and prints the job name, the `sbatch` argv (with `--account`) and the frozen spec. A real submit needs the user's authorization of the campaign, as the rules say.
+- `--dry-run` is offline and prints the job name, the `sbatch` argv (with `--account`) and the frozen spec. A real submit needs the user's authorization of the campaign, as the rules say. A CPU-only job within the owner's CPU-only allowance (Short work) needs no separate yes.
 - The name is `shk.<project>.<task slug>.<hash>` from project, `--campaign` (default `default`) and `--task`. A second submit of a live name is refused (exit 3); a done or failed task needs `--resubmit "<reason>"`, after its cause is known. Deduplication reads `squeue` and the last 30 days of `sacct`.
 - Partition, CPUs, memory and walltime are explicit; GPUs only with `--gpus N` (shk sends an untyped `-G N`). `preempt` is the only listed partition; `batch`, `hero` and every other partition are refused (exit 3 `unknown_partition`). Requeue follows the profile, so `preempt` jobs are submitted with `--requeue` and append every attempt to the same Slurm log.
 - `submit` reports `submitted` (exit 0) with `job_id`. Report the job id, then end the turn and check when the user asks, or run one bounded wait (below); Marlowe waits range from minutes to days.
@@ -57,16 +57,38 @@ shk --site marlowe pull /scratch/m000000/USER/demo/runs/NAME/out results/NAME
 - `shk --site marlowe cancel --task train-a` cancels only the live jobs of that name. `shk --site marlowe cancel --job-id N --expect-name NAME --expect-token TOKEN --indices 12,20-31 --pending --never-started` (first with `--dry-run`) cancels chosen elements of an array that are still `PENDING` and, in its first read, never started. Keep both replies in files, and reassign an index only with `result` `cancelled`, `history` `never_started` and a later `--dry-run`, at least 5 minutes after it, that shows it as `no_record` with empty `attempts` and `accounting_complete` true, or as `ended` with `before.state` `CANCELLED` and a `before.history` that is neither `started` nor `requeued`. The array then ends `failed` by `--task`: never `--resubmit` the whole task for it, which would bill the reassigned indices again. `shk --site marlowe update --job-id N --expect-name NAME --time DUR` lowers a pending job's walltime, and `--throttle M` changes an array's throttle; never cancel and resubmit to adjust a queued job.
 - `shk --site marlowe usage --start YYYY-MM-DD [--end YYYY-MM-DD]` estimates the GPU-hours, CPU-hours and cost of the configured `account` per month and rate period, for the whole account, for the user and for the other members as one sum (dates are Marlowe's, `America/Los_Angeles`; `--end` is exclusive and defaults to now). It is an estimate from Slurm accounting and the packaged rates, not the bill: report its `warnings` and `assumptions` together with the numbers, and say when a cost is provisional or `total.cost_complete` is false (part of the range has no packaged rate, so the total costs are a lower bound; `unpriced_gpu_hours` and `unpriced_cpu_hours` show how much usage that is, possibly none). It is read-only and free; do not repeat it within 60 s (`next_check_after`). Exit 1 `account_not_found` means that the configured account is not one of the user's associations.
 
+## Exec
+
+`shk --site marlowe exec` runs one command on Marlowe: from a workstation over the `marlowe-plain` master on a login node, and locally on a login node or inside a job. From a workstation, light reads and checks and (owner) environment builds go through it, never raw ssh. It checks nothing in the command: Short work and the rules decide what may run on a login node. It prints no JSON: stdin, stdout and stderr pass through unchanged; never filter them.
+
+```sh
+shk --site marlowe exec <<'EOF'
+module avail uv
+ls -l "$SCRATCH/$USER/demo/runs"
+EOF
+shk --site marlowe exec -- tail -n 80 /scratch/m000000/USER/demo/runs/NAME/slurm-123.out
+shk --site marlowe exec --timeout 20m < build.sh
+```
+
+- Always write `--site marlowe`, also where the Marlowe configuration is the nearest: exec prints no reply whose `site` would show where the command ran, so without that flag it exits 255 `site_required` when it finds a Marlowe configuration and runs on Sherlock when it finds none. Where another cluster's configuration is the nearest, add `--project-dir` as for every command (Two-cluster layout); exec reports that `site_mismatch` as exit 255.
+- Script form (no command): a login `bash -l -s` reads the script from stdin, so `module` works (Lmod prints a note on stderr). A terminal on stdin is exit 2 before anything runs.
+- Argv form (`-- CMD ARG...`): exactly that argv, with no remote expansion and no `module`; stdin is forwarded too. The caller's local shell expands `$VAR` before shk sees it (on a workstation `$SCRATCH` is empty): use the script form for cluster variables and pipes.
+- Both forms run behind shk's Marlowe Slurm prelude, which puts the Slurm clients on `PATH` and sets `SLURM_CONF`; whether the script form's login bash keeps that `PATH` is not observed.
+- `--timeout DUR` bounds the call: default 120 s, forms `30s`, `90m`, `2h` or `H:MM:SS`. The remote command runs under GNU `timeout`; a local backstop ends the call if the remote side does not end, and then the remote side may still be running.
+- Exit status: the remote command's; 124 (137 after the kill) when the timeout fired; 2 for a usage error; 255 when shk or ssh failed. A failure of shk's own leaves stdout empty and prints `shk: TOKEN: MESSAGE` (and `shk: hint: HINT`) on stderr: act on `auth_required` and `unavailable` as on exit 4 (Exit codes), and on `site_required` and `site_mismatch` by the hint. As with ssh, a remote command that itself exits 255 cannot be told apart from a transport failure. The exit-code table below covers every command except exec.
+- Billing: exec can run `srun`, `salloc` or `sbatch`, which start billed jobs, and nothing in shk stops them. Submit, update and cancel only through shk's own commands, never raw `sbatch`, `scontrol update` or `scancel` through exec; `srun` and `salloc` only with the user's authorization, CPU-only ones too (the CPU-only allowance in Short work covers jobs through `submit` only).
+
 ## Short work
 
 No development, debug or test partition is documented on Marlowe, and `preempt` is the only partition in the packaged table (the site has three). Run a check, build or test on the first of these that can hold it:
 
-- CPU work and test suites: on the workstation or on Sherlock (owner).
-- A Marlowe login node, in a session there or (owner) over `marlowe-plain` from a workstation session: short, light commands, compiling and (owner) environment builds. Site: login nodes "are for editing, compiling, submitting jobs, and moving data. Short, light commands are fine; heavy or long-running work is not." Large environments go under `/projects/PROJECT` or scratch, not the small home. That ssh shell has no Slurm clients and no `module` (wrap a command that needs it in `bash -lc '...'`), and a login node has no GPU. From a workstation, run each build or check as one blocking, attended call, in the foreground or as a background command that the harness tracks, with a tool-call timeout above its duration; never `nohup`, a plain `&`, `setsid`, `tmux` or `screen`. After a lost or killed call, check on that login node, through the same master (`hostname`, `ps -u USER -f`), that it has ended before you start it again.
+- CPU work and test suites: on the workstation or on Sherlock. CPU-only work of a Marlowe task may also run on Marlowe (owner): on a login node or in a CPU-only job, as below.
+- A Marlowe login node, in a session there or (owner) through `shk --site marlowe exec` from a workstation session: short, light commands, compiling and (owner) environment builds. Site: login nodes "are for editing, compiling, submitting jobs, and moving data. Short, light commands are fine; heavy or long-running work is not." Large environments go under `/projects/PROJECT` or scratch, not the small home. Exec's script form has `module` and its argv form does not, and a login node has no GPU. From a workstation, run each build or check as one blocking, attended call, in the foreground or as a background command that the harness tracks, with an exec `--timeout` above its duration (the default is 120 s) and a tool-call timeout above that; never `nohup`, a plain `&`, `setsid`, `tmux` or `screen`. After a lost or killed call (an exec timeout, 124 or 137, included), check on that login node, through `shk --site marlowe exec` over the same master (`hostname`, `ps -u USER -f`), that it has ended before you start it again.
 - Checks that create no job: `shk --site marlowe submit ... --dry-run` (offline) and `--preflight` (Slurm's verdict; its start time is not a wait prediction).
+- CPU-only work beyond a login node: CPU-only `preempt` jobs through `shk --site marlowe submit` (owner). Such a job needs no separate yes while it requests at most 32 CPU-hours (CPUs x walltime, for example 8 CPUs x 4 h) and the Marlowe task's requested CPU-hours, all its jobs and every attempt counted, stay at most 200. Larger CPU work, and any GPU, needs a yes to a stated bound, each GPU round its own.
 - A GPU smoke test: one short authorized `preempt` job through `shk --site marlowe submit`, with every pending check bundled into its script. Ask for its bound first, tasks x GPUs and CPUs x walltime x (1 + retries), for example 1 x (1 GPU and 8 CPUs) x 10 min x (1 + 1); each round needs its own yes, and no bound stands for later rounds. At the packaged rates such a job costs a few cents per attempt; `shk --site marlowe usage` prices what ran from the packaged rate table.
 - Observed on Marlowe in the 30 days to 2026-11-21 (sherlock-kit's `docs/validation/observed-marlowe.md`), not guaranteed: small GPU requests usually started within hours, shorter limits tended to start sooner, and a job was not preemptible in its first 5 minutes. Keep the walltime short: a preempted test restarts from the top as another billed attempt.
-- No interactive allocation is offered: `srun` and `salloc` create billed `preempt` jobs that need the same authorization, an agent has no terminal to hold one, and the workstation's ssh PATH has no Slurm clients.
+- No interactive allocation is offered: `srun` and `salloc` create billed `preempt` jobs that need the same authorization, and an agent has no terminal to hold one.
 - Never submit GPU work while developing or testing sherlock-kit itself. Develop and test it on Marlowe with `--dry-run`, `--preflight` and held jobs, never a job that runs unless the owner authorizes it.
 
 ## Exit codes
@@ -155,7 +177,7 @@ exit "$status"
 
 ## Data
 
-- `shk --site marlowe push LOCAL REMOTE` copies over the login-node master into REMOTE (absolute, under `remote_root` unless `--anywhere`) and never deletes. REMOTE's parent must exist (otherwise exit 1 `transfer_failed`, rsync exit 11), so create `remote_root` once before the first push: push a directory that holds `inputs/` to `remote_root` itself, whose parent `/scratch/PROJECT/USER` exists, or run `ssh -oBatchMode=yes -oProxyCommand=false marlowe-plain mkdir -p /scratch/m000000/USER/demo`. Check that push exits 0 before submitting a job that reads REMOTE, since a failed push can leave a truncated file. Push and pull are for small and medium trees; large data goes through Globus, outside shk.
+- `shk --site marlowe push LOCAL REMOTE` copies over the login-node master into REMOTE (absolute, under `remote_root` unless `--anywhere`) and never deletes. REMOTE's parent must exist (otherwise exit 1 `transfer_failed`, rsync exit 11), so create `remote_root` once before the first push: push a directory that holds `inputs/` to `remote_root` itself, whose parent `/scratch/PROJECT/USER` exists, or run `shk --site marlowe exec -- mkdir -p /scratch/m000000/USER/demo`. Check that push exits 0 before submitting a job that reads REMOTE, since a failed push can leave a truncated file. Push and pull are for small and medium trees; large data goes through Globus, outside shk.
 - `shk --site marlowe pull REMOTE LOCAL [--validate NAME] [--replace]` needs `REMOTE/SHA256SUMS` and an existing parent of LOCAL, copies exactly the listed files into a private stage beside LOCAL, verifies every hash, runs validator NAME from the configuration's `[validators]` table (the stage is its last argument, read-only), then renames the stage onto LOCAL and writes a receipt. `already_present` rests on that receipt; LOCAL is not verified again.
 - The job writes the manifest over its output directory DIR (for example `out/` under the run directory, never the run directory itself) as its last step: `shk --site marlowe manifest DIR` when shk's environment is available in the job (see Inside a job), else `(cd DIR && find . -name '.shk*' -prune -o -type f ! -name SHA256SUMS -printf '%P\0' | sort -z | xargs -0r sha256sum --) > DIR/SHA256SUMS`.
 - On Marlowe itself push and pull are refused (exit 3 `transfer_on_marlowe`): transfers start outside Marlowe.
@@ -165,6 +187,7 @@ exit "$status"
 ## Never
 
 - Authenticate for the user, retry a login in a loop, or store passwords or Duo secrets.
+- Run a command on a Marlowe login node with raw ssh when `shk --site marlowe exec` does it.
 - Start a tunnel, VPN, relay or code server that reaches Marlowe without SUNet ID, password and Duo, or run one on Marlowe.
 - Run raw `sbatch`, `scancel`, `squeue` loops or `scontrol update` when shk covers the task, or `scancel -u $USER`.
 - Poll with `watch` or a status loop, detach a wait so that it outlives the session, or use a wait to re-prompt an agent.
