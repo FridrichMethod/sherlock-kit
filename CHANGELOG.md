@@ -6,7 +6,7 @@ Two features are removed, with no replacement inside `shk`: `shk usage` and
 `shk cancel --job-id`. No consumer called either. Every other command, option,
 reply key and exit code is unchanged: `shk cancel --task` and `--name` (with
 `--campaign`) behave as before, and so do `status --job-id`, `update` and
-`release`. The rules files are unchanged; both skills changed. Projects pick
+`release`. The rules files are unchanged; both skills changed and are shorter. Projects pick
 this up with their next unpinned install; rerun `shk install-skill` with the
 same `--rules` to replace the installed skill.
 
@@ -31,6 +31,19 @@ same `--rules` to replace the installed skill.
   `cancel --job-id` version floor. The observed Sherlock evidence keeps the
   stored `aftercorr` dependency between two held arrays, which the submit
   reference cites.
+- Both skills hold what an agent acts on: what to do and avoid, the command
+  forms, the reply fields and exit-code actions, the version floors, the setup
+  check and the owner's wording, verbatim. Observations, Slurm source
+  reasoning, provenance and the full reply contracts are in the guides that
+  own them, which the skills name by their path in the sherlock-kit
+  repository. The Sherlock skill keeps its setup check, configuration and
+  Never sections as they were and its GPU and campaign wording; the Marlowe skill
+  leaves out what both Marlowe rules files already state, has a section of its
+  own for waiting, and keeps its owner sentences and the job template. Both
+  descriptions also name commands on a login node (`shk exec`), and the exit 5
+  action names the `shk status` read again. `docs/design.md` records where a
+  skill ends and a guide begins, and `docs/design.md` and `docs/cli.md` record
+  that a login `bash -l` on Marlowe keeps the site's Slurm `PATH` (observed).
 
 ## 0.16.0
 

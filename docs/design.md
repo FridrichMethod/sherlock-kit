@@ -146,8 +146,9 @@ command stay in the group that the backstop and an interrupt kill, and its
 own KILL reaches the caller as 137, the 128 + N that `shk exec` reports for a
 death by signal N. On Marlowe the site prelude
 ([remote environment](#remote-environment)) runs in front, in both executors,
-so the Slurm clients and `SLURM_CONF` are there in both forms; whether a login
-`bash -l` keeps the appended `PATH` entry is not observed.
+so the Slurm clients and `SLURM_CONF` are there in both forms, and a login
+`bash -l` keeps the appended `PATH` entry
+([observed](validation/observed-marlowe.md#shk-on-marlowe)).
 
 The exit status is the remote command's, and 124 or 137 means that the
 timeout fired. A failure of `shk`'s own (`auth_required`, `unavailable`,

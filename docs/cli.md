@@ -1555,8 +1555,8 @@ EOF
   both forms and with both executors: `sh -c` with
   `data/remote/site-env.sh` appends `/cm/shared/apps/slurm/current/bin` to
   `PATH` and sets `SLURM_CONF`, then runs the bounded command, as every
-  `shk` program on Marlowe does. Whether the login bash of the script form
-  keeps that `PATH` on Marlowe is not observed.
+  `shk` program on Marlowe does. The login bash of the script form keeps that
+  `PATH` ([observed](validation/observed-marlowe.md#shk-on-marlowe)).
 - Billing: on Marlowe `exec` can run `srun`, `salloc` or `sbatch`, which
   start billed jobs, and it has no mechanical guard against them. The
   Marlowe rules keep job submission, updates and cancellation to `shk`, and
