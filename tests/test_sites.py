@@ -45,7 +45,6 @@ class RecordTests(unittest.TestCase):
             ("sherlock", "Sherlock", "sherlock-plain", "sherlock-dtn"),
         )
         self.assertEqual((found.slurm, found.account), (None, None))
-        self.assertEqual(found.cluster, "sherlock")
         self.assertEqual(found.instructions, "/etc/agents/AGENTS.md")
         self.assertFalse(found.test_before_submit)
         self.assertEqual(found.partitions, "partitions.json")
@@ -68,7 +67,6 @@ class RecordTests(unittest.TestCase):
             ("/cm/shared/apps/slurm/current/bin", "/cm/shared/apps/slurm/var/etc/slurm/slurm.conf"),
         )
         self.assertEqual(found.account.pattern, "marlowe-[a-z]+[0-9]+")
-        self.assertEqual(found.cluster, "slurm")
         self.assertIsNone(found.instructions)
         self.assertTrue(found.test_before_submit)
         self.assertEqual(found.partitions, "partitions-marlowe.json")

@@ -228,7 +228,11 @@ class FrameTests(TempCase):
         )
 
     def test_removed_commands_and_options_are_usage_errors(self):
-        for argv in (["--site", "marlowe", "usage", "--start", "2026-11-01"],):
+        for argv in (
+            ["--site", "marlowe", "usage", "--start", "2026-11-01"],
+            ["cancel", "--job-id", "4711", "--expect-name", "n", "--indices", "1", "--pending"],
+            ["cancel", "--name", "shk.p.t.0123456789", "--indices", "1"],
+        ):
             with self.subTest(argv=argv):
                 err = io.StringIO()
                 with redirect_stderr(err), self.assertRaises(SystemExit) as caught:

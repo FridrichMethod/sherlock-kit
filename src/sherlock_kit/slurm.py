@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-from sherlock_kit import cancel_pending, control, details, node_resources, partitions, sites, spec
+from sherlock_kit import control, details, node_resources, partitions, sites, spec
 from sherlock_kit import executor as executors
 from sherlock_kit.errors import (
     EXIT_ANOMALY,
@@ -765,17 +765,12 @@ def _register_status(subparsers: Subparsers) -> None:
 
 
 def _register_cancel(subparsers: Subparsers) -> None:
-    parser = subparsers.add_parser(
-        "cancel",
-        help="scancel verified own live jobs of one task/name, or chosen PENDING array elements",
-    )
+    parser = subparsers.add_parser("cancel", help="scancel verified own live jobs of one task/name")
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--task")
     which.add_argument("--name")
-    which.add_argument("--job-id", help="an ArrayJobId (N only): cancel chosen PENDING elements")
-    parser.add_argument("--campaign", help="with --task (default: default)")
-    cancel_pending.add_arguments(parser)
-    parser.set_defaults(handler=cancel, usage_error=parser.error)
+    parser.add_argument("--campaign", default="default", help="with --task (default: default)")
+    parser.set_defaults(handler=cancel)
 
 
 def _register_occupancy(subparsers: Subparsers) -> None:
@@ -1131,15 +1126,10 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
 
 
 def cancel(args: argparse.Namespace, ctx: Context) -> Outcome:
-    """`shk cancel`: scancel the live jobs of one name, or chosen elements (one mutation)."""
-    if problem := cancel_pending.misuse(args):
-        args.usage_error(problem)  # exit 2
-    if args.job_id is not None:
-        return cancel_pending.cancel_pending(args, ctx)
+    """`shk cancel`: scancel the live jobs of one name (one mutation)."""
     if args.task is not None:
-        campaign = "default" if args.campaign is None else args.campaign
-        name = _task_name(ctx, campaign, args.task)
-        selector = _task_selector(args.task, campaign)
+        name = _task_name(ctx, args.campaign, args.task)
+        selector = _task_selector(args.task, args.campaign)
     else:
         name = _checked_name(args.name)
         selector = f"--name {name}"
