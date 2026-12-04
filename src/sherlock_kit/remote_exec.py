@@ -15,18 +15,27 @@ exit status is the command's.
   (site_mismatch).
 - The executor is the control host's (Context.executor()): ssh runs the master preflight
   (`ssh -O check`) and then the dial of executor.DIAL, so no login ever starts and the data host
-  is never used; the local executor (a login node or a job, by detect()) runs the same argv here.
-- A site with a Slurm client environment (Marlowe) gets data/remote/site-env.sh in front in both
-  executors, ["sh", "-c", <site-env.sh> + 'exec "$@"', "shk-exec", BIN, CONF, *argv], so the
-  Slurm clients and SLURM_CONF are there in both forms.
-- --timeout DUR (30s, 90m, 2h or H:MM:SS; at least 1 s, no upper bound; default 120 s) wraps the
-  command in GNU `timeout --kill-after=10s SECONDS` under a waiting sh, ["sh", "-c",
-  'timeout "$@"; exit', "shk-exec", "--kill-after=10s", "SECONDSs", *argv], which ends it
-  on the remote side: exit 124, or 137 after the kill, which the waiting sh survives and
-  reports as an exit status that ssh passes on. The local backstop: a child still alive
-  SECONDS + KILL_AFTER + connect_timeout (ssh only) + MARGIN seconds after its start has its
-  whole process group killed, and exec writes `shk: timeout: ...` (the remote side may still be
-  running) and exits 124. An interrupt kills that group too.
+  is never used; the local executor (a login node or a job, by detect()) runs the argv here.
+- --timeout DUR (30s, 90m, 2h or H:MM:SS; at least 1 s, no upper bound; default 120 s) bounds
+  the command with GNU `timeout --kill-after=10s SECONDS`, which ends it where it runs: exit
+  124, or 137 after the kill. The form depends on the executor (remote_argv):
+  - over ssh a waiting sh holds timeout, ["sh", "-c", 'timeout "$@"; exit', "shk-exec",
+    "--kill-after=10s", "SECONDSs", *argv]: the sh stays outside the process group that
+    timeout's KILL reaches and reports 137 as an exit status that ssh passes on;
+  - with the local executor timeout is bare, ["timeout", "--kill-after=10s", "SECONDSs",
+    *argv], and is the leader of the local child's session, so it stays in the process group
+    that the backstop and an interrupt kill; its own KILL kills it too, which _run reports as
+    128 + 9 = 137.
+- A site with a Slurm client environment (Marlowe) gets data/remote/site-env.sh in front of
+  that bounded argv in both executors, ["sh", "-c", <site-env.sh> + 'exec "$@"', "shk-exec",
+  BIN, CONF, *bounded], so the Slurm clients and SLURM_CONF are there in both forms; its exec
+  leaves the bounded argv's first program in the sh's place (with the local executor, timeout
+  as the session leader).
+- The local backstop: a child still alive SECONDS + KILL_AFTER + connect_timeout (ssh only) +
+  MARGIN seconds after its start has its whole process group killed, and exec writes
+  `shk: timeout: ...` (with ssh: the remote side may still be running) and exits 124. An
+  interrupt kills that group too, in both executors: the local ssh client, or timeout and the
+  command.
 - Every failure of shk itself before or during the dial (auth_required, unavailable,
   config_invalid, site_mismatch, site_required, executor_invalid, ...) is exit 255, like ssh's own
   failures: stdout stays empty and stderr gets `shk: TOKEN: MESSAGE` and, when there is one,
@@ -100,16 +109,25 @@ def timeout_seconds(text: str) -> int:
     return seconds
 
 
-def remote_argv(site: sites.Site, argv: Sequence[str], seconds: int) -> list[str]:
-    """The argv bounded by GNU timeout under a waiting sh, behind the site's Slurm environment.
+def remote_argv(site: sites.Site, argv: Sequence[str], seconds: int, *, ssh: bool) -> list[str]:
+    """The argv bounded by GNU timeout, behind the site's Slurm environment if it has one.
 
-    timeout's KILL goes to its own process group, timeout included; the sh outside that group
-    reports 137 as an exit status, where a shell that exec'd timeout would die with it, which
-    sshd sends as exit-signal and OpenSSH turns into 255. `; exit` keeps bash-as-sh from
-    exec'ing timeout.
+    GNU timeout first moves itself into a process group of its own (setpgid(0, 0)) and sends
+    its TERM and KILL to that group, itself included. ssh says whether the run goes over ssh:
+
+    - Over ssh timeout runs under a waiting sh, ["sh", "-c", 'timeout "$@"; exit', "shk-exec",
+      ...]. The sh is outside timeout's group, outlives the KILL and reports 137 as an exit
+      status; a shell that exec'd timeout would die with it, which sshd sends as exit-signal
+      and the OpenSSH client turns into 255. `; exit` keeps bash-as-sh from exec'ing timeout.
+    - With the local executor timeout is bare, ["timeout", ...]: _run starts it (or the
+      Marlowe prelude that execs it) as a session leader, whose setpgid fails, so timeout and
+      the command stay in the group that _run kills on the backstop or an interrupt. Under a
+      waiting sh timeout would be the sh's child, its setpgid would succeed and that kill would
+      reach only the sh, leaving the command to run until timeout's own bound. timeout's KILL
+      kills timeout too, which _run reports as 128 + 9 = 137.
     """
-    wait = 'timeout "$@"; exit'
-    bounded = ["sh", "-c", wait, "shk-exec", f"--kill-after={KILL_AFTER}s", f"{seconds}s", *argv]
+    bound = [f"--kill-after={KILL_AFTER}s", f"{seconds}s", *argv]
+    bounded = ["sh", "-c", 'timeout "$@"; exit', "shk-exec", *bound] if ssh else ["timeout", *bound]
     if site.slurm is None:
         return bounded
     prelude = executors.program_text("site-env") + 'exec "$@"\n'
@@ -184,7 +202,8 @@ def remote_exec(
     try:
         _site(ctx)
         ex = ctx.executor()
-        command = ex.command(remote_argv(ex.site, args.argv or SCRIPT, args.timeout))
+        over_ssh = isinstance(ex, executors.SshExecutor)
+        command = ex.command(remote_argv(ex.site, args.argv or SCRIPT, args.timeout, ssh=over_ssh))
     except ShkError as exc:
         _say(exc.token, exc.message, exc.hint)
         return Outcome.text("", EXIT_FAILED)

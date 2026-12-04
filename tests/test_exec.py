@@ -15,7 +15,7 @@ from fakes import SRC, install_fake_ssh, marlowe_config
 from fakes.fake_ssh import BANNER
 
 sys.path.insert(0, str(SRC))
-from sherlock_kit import executor, sites
+from sherlock_kit import executor, remote_exec, sites
 
 # Runs shk's main() after pinning the packaged site this machine belongs to (argv[1]: a site name,
 # or "none" for a workstation) and setting remote_exec constants (argv[2]: NAME=INT,...), so that
@@ -48,7 +48,8 @@ ARGS = [
     "--flag",
     "-",
 ]
-WRAPPER = ["sh", "-c", 'timeout "$@"; exit', "shk-exec", "--kill-after=10s", "120s"]
+WRAPPER = ["sh", "-c", 'timeout "$@"; exit', "shk-exec", "--kill-after=10s", "120s"]  # over ssh
+LOCAL_WRAPPER = ["timeout", "--kill-after=10s", "120s"]  # the local executor's bare timeout
 PREFIX = [option.format(1) for option in executor.DIAL]  # connect_timeout = 1
 CHECK = ["-O", "check", "-oBatchMode=yes"]
 SLURM = sites.MARLOWE.slurm
@@ -139,13 +140,39 @@ class ExecCase(unittest.TestCase):
         (tools / "timeout").chmod(0o755)
         return {"PATH": f"{tools}{os.pathsep}{self.env['PATH']}"}, pids
 
-    def assert_group_gone(self, pids):
-        logged = [int(pid) for pid in pids.read_text(encoding="utf-8").split()]
-        self.assertEqual(len(logged), 2)
+    def logged(self, pids):
+        """The pids logged so far, in order."""
+        text = pids.read_text(encoding="utf-8") if pids.exists() else ""
+        return [int(pid) for pid in text.split()]
+
+    def assert_group_gone(self, pids, count=2):
+        found = self.logged(pids)
+        self.assertEqual(len(found), count)
         deadline = time.monotonic() + 10
-        while not all(gone(pid) for pid in logged) and time.monotonic() < deadline:
+        while not all(gone(pid) for pid in found) and time.monotonic() < deadline:
             time.sleep(0.05)
-        self.assertTrue(all(gone(pid) for pid in logged), logged)
+        self.assertTrue(all(gone(pid) for pid in found), found)
+
+    def interrupt(self, argv, pids, count, env=None):
+        """Start shk, send it SIGINT once count pids are logged; it fails with an empty stdout."""
+        with (
+            tempfile.TemporaryFile() as out,
+            subprocess.Popen(
+                self.command(argv),
+                env={**self.env, **(env or {})},
+                cwd=self.tmp,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.DEVNULL,
+            ) as shk,
+        ):
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and len(self.logged(pids)) < count:
+                time.sleep(0.05)
+            shk.send_signal(signal.SIGINT)
+            self.assertNotEqual(shk.wait(timeout=30), 0)
+            out.seek(0)
+            self.assertEqual(out.read(), b"")
 
 
 class FormTests(ExecCase):
@@ -244,6 +271,14 @@ class TimeoutTests(ExecCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(json.loads(done.stdout), [*WRAPPER[:-1], seconds, "true"])
 
+    def test_a_waiting_sh_holds_timeout_over_ssh_only(self):
+        environment = ["sh", "-c", PRELUDE, "shk-exec", SLURM.bin, SLURM.conf]
+        for site, front in ((sites.SHERLOCK, []), (sites.MARLOWE, environment)):
+            for ssh, wrapper in ((True, WRAPPER), (False, LOCAL_WRAPPER)):
+                with self.subTest(site=site.name, ssh=ssh):
+                    bounded = remote_exec.remote_argv(site, ["true", "a b"], 120, ssh=ssh)
+                    self.assertEqual(bounded, [*front, *wrapper, "true", "a b"])
+
     def test_a_bad_timeout_is_a_usage_error(self):
         for value in ("0s", "30", "1m30s", "5x", "", "0:00:00", "-1s", "1.5s", "2d"):
             with self.subTest(value=value):
@@ -288,27 +323,24 @@ class TimeoutTests(ExecCase):
     def test_an_interrupt_kills_the_process_group(self):
         path, pids = self.fake_timeout()
         argv = ("--project-dir", self.project, "--executor", "ssh", "exec", "--", "sleep", "30")
-        with (
-            tempfile.TemporaryFile() as out,
-            subprocess.Popen(
-                self.command(argv),
-                env={**self.env, **path},
-                cwd=self.tmp,
-                stdin=subprocess.DEVNULL,
-                stdout=out,
-                stderr=subprocess.DEVNULL,
-            ) as shk,
-        ):
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline and not (
-                pids.exists() and len(pids.read_text(encoding="utf-8").split()) == 2
-            ):
-                time.sleep(0.05)
-            shk.send_signal(signal.SIGINT)
-            self.assertNotEqual(shk.wait(timeout=30), 0)
-            out.seek(0)
-            self.assertEqual(out.read(), b"")
+        self.interrupt(argv, pids, 2, env=path)
         self.assert_group_gone(pids)
+
+    def test_an_interrupt_kills_the_real_timeout_and_its_command_with_the_local_executor(self):
+        # GNU timeout itself, no fake: the command logs timeout's pid ($PPID), its own and its
+        # sleep's. Under a waiting sh, timeout's setpgid would take it and the command out of
+        # the group that the interrupt kills, and they would run on until the 60 s bound.
+        pids = self.tmp / "command-pids"
+        log = shlex.quote(str(pids))
+        record = (
+            f"echo $PPID $$ >>{log}; sleep 30 </dev/null >/dev/null 2>&1 & echo $! >>{log}; wait"
+        )
+        argv = (
+            *("--project-dir", self.project, "--executor", "local", "exec", "--timeout", "60s"),
+            *("--", "sh", "-c", record),
+        )
+        self.interrupt(argv, pids, 3)
+        self.assert_group_gone(pids, 3)
 
 
 class SiteAndExecutorTests(ExecCase):
@@ -348,6 +380,21 @@ class SiteAndExecutorTests(ExecCase):
                 self.assertEqual(json.loads(done.stdout), ARGS)
                 done = self.shk(*options, "exec", here=here, text="echo hi >&2\nexit 6\n")
                 self.assertEqual((done.returncode, done.stdout, done.stderr), (6, "", "hi\n"))
+        self.assertEqual(self.fake.calls(), [])
+
+    def test_the_local_executor_makes_timeout_the_session_leader(self):
+        # The command's parent is GNU timeout; as the session leader it is in the process group
+        # that the backstop and an interrupt kill. On Marlowe the site environment's sh execs it.
+        show = "import os; print(os.getppid(), os.getsid(0))"
+        for here, options in (
+            ("none", ("--project-dir", self.project, "--executor", "local")),
+            ("marlowe", ("--site", "marlowe", "--project-dir", self.marlowe)),
+        ):
+            with self.subTest(here=here):
+                done = self.shk(*options, "exec", "--", sys.executable, "-c", show, here=here)
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
+                parent, session = done.stdout.split()
+                self.assertEqual(parent, session)
         self.assertEqual(self.fake.calls(), [])
 
     def test_marlowe_local_executor_has_the_slurm_environment(self):
