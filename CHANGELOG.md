@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+Two features are removed, with no replacement inside `shk`: `shk usage` and
+`shk cancel --job-id`. No consumer called either. Every other command, option,
+reply key and exit code is unchanged: `shk cancel --task` and `--name` (with
+`--campaign`) behave as before, and so do `status --job-id`, `update` and
+`release`. The rules files are unchanged; both skills changed. Projects pick
+this up with their next unpinned install; rerun `shk install-skill` with the
+same `--rules` to replace the installed skill.
+
+- `shk usage` is gone, and with it the packaged Marlowe rate table
+  (`data/rates-marlowe.json`) and the `usage.sh` remote program. A call such as
+  `shk --site marlowe usage --start YYYY-MM-DD` is now an argparse usage error:
+  exit 2, the usage text on stderr, nothing on stdout and no remote call. For a
+  project account's usage and cost, use the site's own reports. The Marlowe
+  skill drops the command, its `usage` version floor and the usage cost from
+  its description; `docs/marlowe-policy.md` keeps the published Marlowe
+  recharge rates, cited to the site's Apply for Access page, and the observed
+  `-free` account facts move under Charging in
+  `docs/validation/observed-marlowe.md`.
+- `shk cancel --job-id N ... --indices LIST --pending` is gone, and with it the
+  options of that form (`--expect-name`, `--expect-token`, `--indices`,
+  `--pending`, `--never-started`, `--dry-run`) and the `cancel-pending.sh`
+  remote program. Any of them on `shk cancel` is now an argparse usage error:
+  exit 2 before any remote call, nothing cancelled. To stop an array, cancel
+  its whole name with `shk cancel --task` or `--name`; to run fewer of its
+  elements at once, lower its throttle with `shk update --throttle`. Both
+  skills drop the form, and the Marlowe skill its `cancel --job-id` version
+  floor. The observed Sherlock evidence keeps the stored `aftercorr`
+  dependency between two held arrays, which the submit reference cites.
+
 ## 0.16.0
 
 `shk exec` runs a caller's command on the cluster through shk, so the rules
