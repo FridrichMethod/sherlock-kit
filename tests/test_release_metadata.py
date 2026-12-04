@@ -234,7 +234,7 @@ class RulesFormatTests(unittest.TestCase):
                     self.assertNotIn("<!--", text)
                     self.assertNotIn("@", text)
                     self.assertNotRegex(text, r"\]\((?!https://)", "no relative links")
-                    reviewed = {"Sherlock": "2026-12-01", "Marlowe": "2026-11-25"}[display]
+                    reviewed = {"Sherlock": "2026-12-04", "Marlowe": "2026-11-25"}[display]
                     self.assertIn(f"Reviewed {reviewed}", text)
 
     def test_rules_headings(self):
@@ -279,22 +279,23 @@ class RulesFormatTests(unittest.TestCase):
                 headings = re.findall(r"^### (.+)$", path.read_text(encoding="utf-8"), re.M)
                 self.assertEqual(headings, expected[path.name])
 
-    def test_agent_ssh_commands_cannot_log_in(self):
-        """An ssh line that runs a remote command must ride the master only: never a fresh login."""
-        checked = 0
+    def test_ssh_to_a_cluster_alias_is_only_a_login_hint(self):
+        """Commands on a login host go through shk exec; ssh to a cluster alias is a login hint only."""
+        commands, hints = [], 0
         for path in (*RULES, *MARLOWE_RULES, *SKILLS.values()):
             for snippet in snippets(path.read_text(encoding="utf-8")):
-                tokens = snippet.split()
-                hosts = [
-                    i for i, token in enumerate(tokens) if token.startswith(("sherlock", "marlowe"))
-                ]
-                if tokens[:1] != ["ssh"] or not hosts or hosts[0] == len(tokens) - 1:
-                    continue
-                checked += 1
-                with self.subTest(path=path.name, snippet=snippet):
-                    self.assertIn("-oBatchMode=yes", tokens[: hosts[0]])
-                    self.assertIn("-oProxyCommand=false", tokens[: hosts[0]])
-        self.assertGreater(checked, 0)
+                for part in re.split(r"&&|\|\||[;|]", snippet):
+                    words = part.split()
+                    words = words[words.index("ssh") + 1 :] if "ssh" in words else []
+                    hosts = [
+                        i for i, w in enumerate(words) if w.startswith(("sherlock", "marlowe"))
+                    ]
+                    if hosts and hosts[0] < len(words) - 1:
+                        commands.append(f"{path.name}: {snippet}")
+                    elif hosts:  # the host alone: the user's login, such as `ssh sherlock-plain`
+                        hints += 1
+        self.assertEqual(commands, [], "run a command on a login host with shk exec, not ssh")
+        self.assertGreater(hints, 0, "the login hints are snippets this test reads")
 
     def test_srun_and_salloc_with_a_partition_carry_a_time(self):
         """Site rule 2: every job requests a time limit, an allocation on a named partition too."""

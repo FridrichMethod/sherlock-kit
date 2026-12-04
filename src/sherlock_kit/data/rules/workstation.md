@@ -1,20 +1,20 @@
 ## Sherlock from this workstation
 
-Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are requirements. At session start and after compaction, run `shk doctor`, then read it and the task's topic files beside it over the master: `ssh -oBatchMode=yes -oProxyCommand=false sherlock-plain cat /etc/agents/AGENTS.md`. Never authenticate. Keep this in handoffs; memory is no substitute; never filter reminders. Reviewed 2026-12-01.
+Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are requirements. At session start and after compaction, run `shk doctor`, then read it and the task's topic files beside it with `shk exec -- cat /etc/agents/AGENTS.md`. Never authenticate. Keep this in handoffs; memory is no substitute; never filter reminders. Reviewed 2026-12-04.
 
 ### Connection
-- Use `shk` or bounded noninteractive OpenSSH over the user's masters: `sherlock-plain` for light commands, small pure-Python installs and checks of seconds, `sherlock-dtn` for transfers. Heavy work, compiling, heavy installs and tests beyond seconds run in jobs: quick ones as one attended `dev` run, never detached or looped, else `shk submit`.
+- Use `shk`: `shk exec` for light commands, reads, small pure-Python installs and checks of seconds, never raw ssh commands on a login host; `sherlock-dtn` for transfers (trees by `shk push`/`shk pull`, an ad-hoc file by rsync or scp). Heavy work, compiling, heavy installs and tests beyond seconds run in jobs: quick ones as one attended `dev` run, never detached or looped, else `shk submit`.
 - Exit 4 `auth_required`: ask the user to open `ssh sherlock-plain` (and `ssh -fN sherlock-dtn` for transfers), then retry once. No stored passwords/MFA, relays, reverse shells, unattended tunnels, shared credentials/sessions or SSH servers, even attended or in containers.
 - Exit 4 `unavailable` with a config hint: ask the user to fix missing `ControlMaster auto`, `ControlPersist yes` or `ControlPath ~/.ssh/%C`; a new login will not help.
 - Sandbox startup failure or local socket permission denial is not a missing master: request per-command approval and retry once. Never disable the sandbox, grant HOME-wide writes or reopen a master.
 - Other exit 4: run `shk doctor` (offline), retry once after a minute, then stop and report.
 
 ### Jobs
-- Submit with `shk submit`, change with `shk update`, never raw ssh sbatch/`scontrol update`. Partition, CPUs, memory and walltime are explicit (toolkit choice; site requires walltime); GPUs via `--gpus`. Compatible partitions join in one value, e.g. `owners,gpu`, under every member's rules; borrowed stay alone. No `--account`/`--exclude`; use `--constraint` and discovered features/limits.
+- Submit with `shk submit`, change with `shk update`, never raw sbatch/`scontrol update`. Partition, CPUs, memory and walltime are explicit (toolkit choice; site requires walltime); GPUs via `--gpus`. Compatible partitions join in one value, e.g. `owners,gpu`, under every member's rules; borrowed stay alone. No `--account`/`--exclude`; use `--constraint` and discovered features/limits.
 - Names derive from project/campaign/task. Submit refuses live duplicates and finished tasks without `--resubmit "reason"`; diagnose failures first. Exit 5 (unknown outcome): never resubmit blind. Exit 6: stop and report.
 - After a submit, end the turn or run one bounded `shk wait --task T --timeout DUR` in the background (its exit wakes you); act on `wait.outcome`. Batch status/resources reads at least 60 s apart (`--all`), ideally 10+ min; read status only when needed (wait exited, user asks, exit 5 `next` due). No `watch`/polling loops; never detach a wait or schedule/re-prompt agent/LLM sessions. Prefer `--after-ok`. Aggregate short tasks: 10+ useful minutes per job/array task, ideally 30; never pad with sleep.
 - Cancel exact verified own jobs within an authorized task and explain why. Ask for unclear ownership/scope, unrelated/broad cancellation or material irreversible loss. Never cancel all user jobs.
-- Own running job: bounded light `ssh` to its node from a login node to inspect/debug own processes; no loops, never kill there.
+- Own running job: bounded light `ssh` to its node from a login node (from here via `shk exec`) to inspect/debug own processes; no loops, never kill there.
 - Bounded deterministic controllers may submit/poll inside allocations with `shk --executor local`. Never submit GPU work while developing/testing sherlock-kit.
 
 ### Data
