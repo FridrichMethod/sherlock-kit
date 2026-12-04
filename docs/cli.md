@@ -296,10 +296,10 @@ window; when it has one, it keeps that job's `done` or `failed` state and
   is refused offline, exit 1 `spec_invalid`.
 - `dev` is refused offline (exit 3 `batch_not_allowed`): Sherlock rejects every
   batch job there; `occupancy` and `resources` still read it. One command runs
-  there outside `shk` with `srun --partition=dev --time=MIN CMD`; `sh_dev`
-  opens an interactive shell and takes no command. The skill's section "Short
-  work" holds the full call from a workstation or a login node, its resources
-  and the steps after a lost call.
+  there outside `shk`'s job commands, `srun --partition=dev --time=MIN CMD`
+  through [`shk exec`](#exec); `sh_dev` opens an interactive shell and takes
+  no command. The skill's section "Short work" holds the full call from a
+  workstation or a login node, its resources and the steps after a lost call.
 - Borrowed partitions need `--courtesy-ack`; see [occupancy](#occupancy).
 
 ### GPU selection
@@ -1891,28 +1891,48 @@ EOF
   `wait --timeout`, `2h`, `90m` or `H:MM:SS`, and seconds such as `30s`; it
   is at least 1 second, with no upper bound. Another value is a usage error
   (exit 2).
-- The cluster side bounds itself: the command runs as GNU
-  `timeout --kill-after=10s SECONDS CMD ...`, which signals the command's
-  process group with TERM when the time is up and with KILL 10 seconds
-  later, so the command ends on the cluster also when the connection is gone.
-  The exit status is then 124, or 137 after the KILL.
+- The cluster side bounds itself with GNU `timeout --kill-after=10s SECONDS`,
+  which moves itself into a process group of its own when it can and
+  signals that group with TERM when the time is up and with KILL 10 seconds
+  later, so the command ends on the cluster also when the connection is
+  gone. The exit status is then 124, or 137 after the KILL. The form
+  depends on the executor:
+  - With ssh the remote command is
+    `sh -c 'timeout "$@"; exit' shk-exec --kill-after=10s SECONDS CMD ...`.
+    The `sh` that waits for `timeout` is outside that process group, so it
+    outlives the KILL, writes a line such as `Killed` on stderr and exits
+    137, which ssh passes on. Without it `timeout` would die of the KILL
+    itself, and ssh turns a remote death by signal into its own 255.
+  - With the local executor the command is the bare
+    `timeout --kill-after=10s SECONDS CMD ...`, and `timeout` is the local
+    child that `shk` starts in a session of its own (on Marlowe the site
+    environment's `sh` execs it). As the session leader it cannot leave the
+    child's process group, so `timeout` and the command stay where the
+    backstop and an interrupt reach them; under a waiting `sh` it would take
+    itself and the command into a group of their own, which that kill
+    misses. The KILL kills `timeout` too, which `exec` reports as 137
+    (128 + 9).
 - A local backstop: when the local child (ssh, or with the local executor
-  the command itself) still runs SECONDS plus 10, plus `connect_timeout`
-  with ssh, plus 5 seconds after it started, `shk` kills the child's whole
-  process group, writes a `shk: timeout: ...` line on stderr and exits 124.
-  With ssh the line says that the remote side may still be running, and a
-  hint line follows. An interrupt (Ctrl-C) kills that process group too.
+  `timeout`) still runs SECONDS plus 10, plus `connect_timeout` with ssh,
+  plus 5 seconds after it started, `shk` kills the child's whole process
+  group, writes a `shk: timeout: ...` line on stderr and exits 124. With ssh
+  the line says that the remote side may still be running, and a hint line
+  follows. An interrupt (Ctrl-C) kills that process group too. In both
+  executors that is the local child's whole group: with ssh the local client
+  (the remote `timeout` still bounds the command on the cluster), with the
+  local executor `timeout`, the command and every process that stays in
+  their group.
 - An outer timeout that kills `shk` itself does not reach that process
-  group: the local child runs on until the remote bound ends the command.
+  group: the local child runs on until `timeout` ends the command.
   Raise `--timeout` instead of wrapping `shk exec` in a shorter timeout.
 
 ### Exit statuses and streams
 
 | Status | Meaning |
 |---|---|
-| the command's | the command ran and exited; with the local executor, a command killed by signal N gives 128 + N |
-| 124 | the timeout fired: the remote `timeout` or the local backstop |
-| 137 | the remote `timeout` sent KILL 10 seconds after TERM |
+| the command's | the command ran and exited; a command killed by signal N gives 128 + N |
+| 124 | the timeout fired: `timeout` or the local backstop |
+| 137 | `timeout` sent KILL 10 seconds after TERM: the exit status of the waiting `sh` with ssh, the KILL of `timeout` itself (128 + 9) with the local executor |
 | 255 | `shk` failed before or during the dial, or ssh failed (OpenSSH's own exit 255) |
 | 2 | usage error, the script form with stdin on a terminal included |
 
@@ -1939,8 +1959,8 @@ EOF
   `connect_timeout` and the rest), so it never starts a login. It never uses
   the data host; on Marlowe the one alias `marlowe-plain` is both.
 - With the local executor (a login node or a job, detected as for every
-  command, or `--executor local`) the same argv, with the same timeout, runs
-  on this machine.
+  command, or `--executor local`) the same command, with the same timeout
+  under a bare `timeout` (see [Timeout](#timeout)), runs on this machine.
 - `exec` runs on a site other than Sherlock only when `--site` names it. A
   found configuration of another site, such as a Marlowe project, without
   `--site` is exit 255 `site_required`, with the hint

@@ -3,7 +3,7 @@
 Every test module imports this package, so both entry points (``tests/run_suite.py`` and
 ``python3 -m unittest discover -s tests``) run the setup once, before any test:
 
-- an inherited SIGCHLD disposition is reset, and inherited scheduler and kit state is removed
+- inherited SIGCHLD and SIGINT dispositions are reset; inherited scheduler and kit state is removed
   from ``os.environ``: ``SLURM_*``, ``SBATCH_*``, ``SQUEUE_*``, ``SACCT_*``, ``SCANCEL_*``,
   ``SHK_*`` (except the suite knobs ``SHK_BUILD_PYTHON``, ``SHK_TEST_WHEELHOUSE`` and ``SHK_REQUIRE_ALL``),
   ``SHERLOCK_KIT_*`` and exported shell functions (``BASH_FUNC_*``, which bash, Sherlock's
@@ -95,6 +95,9 @@ def _scrub():
             del os.environ[name]
     # An inherited SIGCHLD of SIG_IGN reaps children at once, so every exit status reads as 0.
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    # An inherited SIG_IGN for SIGINT (a background job of a script) would also be inherited by
+    # the shk children the tests start and interrupt; a handled signal is SIG_DFL after exec.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 
 
 def _tripwire():
