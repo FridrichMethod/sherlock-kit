@@ -132,16 +132,17 @@ installs, such as the environment that holds `shk`: the toolkit reads that as
 job preparation under site rule 1, while the site's Python page recommends a
 compute node for creating environments. Compiling, heavy installs (Conda, CUDA
 or ML stacks) and tests that take longer than seconds run in one `dev` run or
-in a batch job through `shk submit`. From a workstation, a script that builds
-and checks the environment goes on stdin over the open master:
+in a batch job through `shk submit`. A script that builds and checks the
+environment goes on stdin through `shk exec`, over the open master from a
+workstation and locally on a login node; exec's `--timeout` must exceed the
+`srun` time limit plus a start allowance:
 
 ```sh
-ssh -oBatchMode=yes -oProxyCommand=false sherlock-plain \
-  'srun --partition=dev --time=10 --cpus-per-task=2 --mem=4G bash -l -s' < check.sh
+shk exec --timeout 15m -- srun --partition=dev --time=10 --cpus-per-task=2 --mem=4G bash -l -s < check.sh
 ```
 
-The skill's section "Short work" gives the form for a login node, the
-resources and the steps after a lost call. A `dev` compute node reached PyPI,
+The skill's section "Short work" gives the resources, the timeouts and the
+steps after a lost call. A `dev` compute node reached PyPI,
 GitHub and conda-forge
 ([observed](validation/observed-slurm.md#the-dev-partition)); fetch sources or
 build artifacts beforehand if compute nodes cannot reach their source. A small
@@ -290,7 +291,7 @@ shk --site marlowe push staging/ /scratch/m000000/USER/demo
 ```
 
 or create it over the open master:
-`ssh -oBatchMode=yes -oProxyCommand=false marlowe-plain mkdir -p /scratch/m000000/USER/demo`.
+`shk --site marlowe exec -- mkdir -p /scratch/m000000/USER/demo`.
 Marlowe's scratch is shared by the project, not backed up and "may be
 purged"; keep what must last in `/projects/PROJECT` or on the workstation.
 
@@ -303,10 +304,10 @@ micromamba or conda environment, and install `shk` into it as in [install forms]
 short, light commands, compiling and environment builds: the site lists
 compiling among login-node uses, and building environments there is an owner
 choice that both Marlowe rules files carry. A workstation session may run
-them over the open master too (an owner decision), as
-`ssh -oBatchMode=yes -oProxyCommand=false marlowe-plain CMD` with
-`bash -lc '...'` around a command that needs `module`, which the
-noninteractive ssh shell lacks
+them over the open master too (an owner decision), through
+`shk --site marlowe exec`, which on Marlowe needs that explicit `--site`: its
+script form runs a login `bash -l -s`, which has `module`, while the
+noninteractive shell of its argv form lacks it
 ([observed](validation/observed-marlowe.md#slurm-client-environment)). Heavy
 or long-running work does not belong on a login node. Put large environments
 under `/projects/PROJECT`, not in the small home directory.

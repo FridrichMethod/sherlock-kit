@@ -6,10 +6,12 @@ is this logical task already in Slurm, what is its state, and did this data
 arrive intact. Everything else (authorization, scientific validity, what a job
 script does) stays with the user, the site rules and the project.
 
-No command runs `srun` or `salloc`. A run on Sherlock's `dev` partition, which
-takes interactive jobs only, stays outside `shk`: the rules and the skill carry
-the raw `srun` command, and a run whose call was lost is ended with `scancel`
-and its exact job id, because `shk cancel` addresses only `shk` job names.
+No command of its own runs `srun` or `salloc`; `shk exec` runs whatever
+command the caller gives it. A run on Sherlock's `dev` partition, which takes
+interactive jobs only, stays outside `shk`'s job commands: the rules and the
+skill carry the raw `srun` command, run through `shk exec`, and a run whose
+call was lost is ended with `scancel` and its exact job id, because
+`shk cancel` addresses only `shk` job names.
 
 Stanford's Marlowe cluster is a second packaged site, selected per command
 ([Sites](#sites)). Where this guide names Sherlock alone it describes the
@@ -34,7 +36,7 @@ default site.
 | `allocation.py` | local worker PID and allocation/step evidence, strict field parsing, actual resources and GPU SKU candidates of the node records |
 | `transfer.py` | `push`, payload-only `pull`, `manifest` |
 | `install.py` | `rules`, `install-skill` |
-| `data/remote/*.sh` | the fixed POSIX `sh` programs run on the login node, and `site-env.sh`, the prelude for a site whose Slurm clients are not on the login `PATH` |
+| `data/remote/*.sh` | the fixed POSIX `sh` programs run on the login node, and `site-env.sh`, the prelude for a site whose Slurm clients are not on the login `PATH`; `exec` is the one command that runs a caller's command instead |
 | `data/partitions.json`, `data/partitions-marlowe.json` | the partition table of each site |
 | `data/rates-marlowe.json` | Marlowe's rate table, read by `rates.py` |
 | `data/rules/*.md`, `data/skills/*/SKILL.md` | agent content of each site, delivered by `install-skill` or read with `shk rules` |
@@ -115,6 +117,49 @@ interrupt kills the child's whole process group. The local executor runs the
 same programs with `sh -c` and no preflight; the data executor on any Sherlock
 host refuses (exit 3), because transfers start outside Sherlock and the site
 forbids ssh to a DTN from Sherlock.
+
+### Exec
+
+`shk exec` runs the caller's command on the control host (never the data
+host) with the selected executor. The script form (no command) runs
+`bash -l -s`, a login shell that reads the script from stdin; the argv form
+(`-- CMD ARG...`) runs exactly that argv, sent as one `shlex.join` like every
+program, so nothing is expanded remotely. Over ssh it takes the same preflight
+and dial as every other command, so it cannot start a login either; the local
+executor runs the same argv. stdin, stdout and stderr are inherited, not
+captured: nothing is parsed, filtered or wrapped in JSON, so the Sherlock
+banner reaches the caller on stderr unchanged (site rule 12), and nothing is
+written locally.
+
+The remote argv runs under GNU `timeout --kill-after=10s SECONDS`
+(`--timeout`, default 120 s), which signals the command's process group, so
+the remote side ends by itself and leaves nothing on the login node (site
+rule 1). A local backstop kills the local process group when the child
+outlives that bound plus the connect timeout and a margin, and reports that
+the remote side may still be running. On Marlowe the site prelude
+([remote environment](#remote-environment)) runs in front, in both
+executors, so the Slurm clients and `SLURM_CONF` are there in both forms;
+whether a login `bash -l` keeps the appended `PATH` entry is not observed.
+
+The exit status is the remote command's, and 124 or 137 means that the
+timeout fired. A failure of `shk`'s own (`auth_required`, `unavailable`,
+`config_invalid`, `site_mismatch`, `site_required`, `executor_invalid`) is
+exit 255, as an ssh failure is, with empty stdout and `shk: TOKEN: MESSAGE`
+(and `shk: hint: HINT`) on stderr; a remote command that itself exits 255
+cannot be told apart. A usage error is exit 2 before anything runs, and so is
+the script form with a terminal on stdin, since a login bash would wait for
+input.
+
+`exec` runs on a site other than Sherlock only when `--site` names it: a
+found Marlowe configuration without `--site marlowe` is exit 255
+`site_required` before any dial, with the hint `shk --site marlowe exec ...`.
+The JSON commands carry `"site"` in their replies and the Marlowe rules stop
+when it is missing, but `exec` has no reply to check, and a plain `shk exec`
+from a Marlowe directory would otherwise reach the billed site silently.
+`exec` checks nothing in the command: the rules decide what may run on a
+login node, and on Marlowe, where `exec` could run the billed `srun`,
+`salloc` and `sbatch`, they send jobs through `shk` and keep `srun` and
+`salloc` behind the user's authorization.
 
 ## Sites
 
@@ -853,9 +898,13 @@ The pull contract is payload-only:
 - A master can die between the check and the dial; `-oProxyCommand=false` makes
   that dial fail instead of logging in, at most once per command.
 - The remote side trusts `sh`, `sha256sum` and the Slurm clients (`squeue`,
-  `sacct`, `sbatch`, `scancel`, `scontrol`) on the login shell's `PATH`; on
-  Marlowe, on that `PATH` with the site's bin directory appended, and the
-  configuration that `SLURM_CONF` names.
+  `sacct`, `sbatch`, `scancel`, `scontrol`), and for `exec` GNU `timeout` and
+  `bash`, on the login shell's `PATH`; on Marlowe, on that `PATH` with the
+  site's bin directory appended, and the configuration that `SLURM_CONF`
+  names.
+- `exec` bounds a call and cannot log in, but checks nothing in the command.
+  After its local backstop fires, the remote side may still be running, and
+  whether a signalled `srun` ends its `dev` allocation is not observed.
 - Provenance lives in the run directory and is purged with scratch.
 - Reply records are separated by LF only: the `SHK_SPEC` payload is flattened
   remotely, but an LF inside a job name or comment that `squeue`, `sacct` or
