@@ -596,6 +596,8 @@ in comments and job names stays data. Their normalized fields are `job_id`,
 
 - Missing fields are null, numeric facts are integers, timestamps are UTC
   strings, IDs (including DBIndex) remain strings.
+- `nodes` is the node list as Slurm prints it, a hostlist expression (several
+  hosts for a multi-node job), not expanded.
 - Queue CPUs and start are null for a job without nodes (pending, or cancelled
   before any allocation), and a live job's end is null, because squeue prints
   requests, placeholders or predictions there.
