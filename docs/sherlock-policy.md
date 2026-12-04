@@ -86,13 +86,14 @@ How the rules files carry particular site rules:
   forbids `watch`, a loop of `shk status`, a detached wait and scheduling or
   re-prompting agents. The cluster file allows `shk wait` on a login node
   only in the attended session, never detached, and inside an allocation for
-  a bounded deterministic controller. The skill gives the contract, what to
-  do after each outcome and the harness note: run the wait as a background
-  command that the harness tracks and whose exit it reports, never with a
-  shell `&`, which nothing reports and which can outlive the session; where
-  the harness reports no such exit, run it in the foreground with a
-  `--timeout` within the tool-call limit, or end the turn. It also asks for at
-  most one wait at a time, over every name to watch.
+  a bounded deterministic controller. The skill gives the parts of the
+  contract an agent acts on (the [command reference](cli.md#wait) gives it in
+  full), what to do after each outcome and the harness note: run the wait as
+  a background command that the harness tracks and whose exit it reports,
+  never with a shell `&`, which nothing reports and which can outlive the
+  session; where the harness reports no such exit, run it in the foreground
+  with a `--timeout` within the tool-call limit, or end the turn. It also asks
+  for at most one wait at a time, over every name to watch.
 - Rule 1 sends sustained computation, significant CPU or memory use, GPUs,
   intensive I/O and many processes to the scheduler and allows light editing,
   inspection and job preparation on login nodes; `software.md` (recommended
