@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 Two features are removed, with no replacement inside `shk`: `shk usage` and
 `shk cancel --job-id`. No consumer called either. Every other command, option,
