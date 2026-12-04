@@ -13,7 +13,8 @@ for required checks. Test both Python 3.11 and 3.14 from committed HEAD.
 Never publish credentials, private configuration, research code/data, or runtime state.
 Implement small independently written mechanisms; references do not license copying.
 The rules files under `src/sherlock_kit/data/rules/` own the delivered policy; Slurm is
-the source of truth; the remote programs are fixed POSIX sh.
+the source of truth; the remote programs are fixed POSIX sh; `shk exec` is the one
+command that runs a caller's command.
 Doctor is read-only; mutation ambiguity stays unknown until Slurm accounting resolves it.
 Never submit GPU work while developing or testing this repository, operate
 historical campaigns, or infer borrowed access.

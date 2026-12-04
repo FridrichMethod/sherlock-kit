@@ -20,8 +20,10 @@
 Slurm jobs, moves data and reads partition capacity on Sherlock, from a
 workstation over OpenSSH or on Sherlock itself. Every operational command
 prints one JSON document and a meaningful exit code, so an agent can act on the
-result without parsing prose. Sherlock is the default site; `--site marlowe`
-drives Stanford's Marlowe cluster the same way ([Marlowe](#marlowe)).
+result without parsing prose; the exception is `shk exec`, which runs a command
+on the cluster and passes its output and exit status through. Sherlock is the
+default site; `--site marlowe` drives Stanford's Marlowe cluster the same way
+([Marlowe](#marlowe)).
 
 ## Highlights
 
@@ -206,6 +208,7 @@ how `shk` finds the task in Slurm.
 | | `shk manifest` | Write `DIR/SHA256SUMS` inside a job |
 | Inside a job | `shk allocation` | Prove that a local worker process belongs to this job, array element or step |
 | | `shk requeue --self` | Requeue the current job when it was submitted requeueable |
+| Shell | `shk exec` | Run a command or a stdin script on a login node over the control master (locally on the cluster), bounded by `--timeout`; streams and exit status pass through, no JSON |
 | Setup | `shk doctor` | Read-only checks of the tools, the configuration and both SSH masters |
 | | `shk rules` | Print the packaged operating rules for agents |
 | | `shk install-skill` | Copy the agent skill, and optionally the rules, into a project |
@@ -223,6 +226,9 @@ and the exit codes:
 | 4 | SSH transport or master check unavailable |
 | 5 | outcome unknown after a dispatched mutation: run the `shk` command in the reply's `next` |
 | 6 | status ok, but the newest job of a requested name has an anomaly |
+
+`shk exec` exits with the remote command's status instead: 124 or 137 when its
+timeout fires, 255 when `shk` or ssh fails, 2 for a usage error.
 
 ## For agents
 

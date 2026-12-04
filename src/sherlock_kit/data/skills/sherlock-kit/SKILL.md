@@ -5,7 +5,7 @@ description: Run, track, update and cancel Slurm jobs and job arrays on Stanford
 
 # sherlock-kit (`shk`)
 
-`shk` submits and tracks Sherlock jobs by name and moves data through the DTN. Slurm is the only source of truth; `shk` keeps no local state. Operational results print one JSON document with `schema_version: 1` on stdout; `shk rules`, `shk --version` and help print text, and usage errors print text on stderr (exit 2).
+`shk` submits and tracks Sherlock jobs by name and moves data through the DTN. Slurm is the only source of truth; `shk` keeps no local state. Operational results print one JSON document with `schema_version: 1` on stdout, except `shk exec`, which passes a command's streams and exit status through (see Exec); `shk rules`, `shk --version` and help print text, and usage errors print text on stderr (exit 2).
 
 ## Setup check
 
@@ -31,22 +31,37 @@ description: Run, track, update and cancel Slurm jobs and job arrays on Stanford
 
 `shk` reads `[tool.sherlock-kit]` from `pyproject.toml` (or top-level keys in `sherlock-kit.toml`) in the nearest directory at or above the working directory that has one; from elsewhere pass `--project-dir DIR`. Keys: `project` (required to submit), `remote_root` (absolute Sherlock path, required to submit and, without `--anywhere`, to push), optional `control_host`, `data_host`, timeouts and `[tool.sherlock-kit.validators]`. Unknown keys are errors. Never put secrets there. The configuration describes the project; the pin, not the configuration, decides which shk runs. Prefer the `pyproject.toml` table when the project has one: in one directory it wins over `sherlock-kit.toml`.
 
+## Exec
+
+`shk exec` runs one command on Sherlock: from a workstation over the master on a login node, and locally on a login node or inside a job. From a workstation, reads, checks of seconds and small pure-Python installs go through it, never raw ssh. It checks nothing in the command: Short work and the rules decide what may run on a login node. It prints no JSON: stdin, stdout and stderr pass through unchanged, and over ssh Sherlock's banner arrives on stderr; never filter it.
+
+```sh
+shk exec <<'EOF'
+sh_part
+tail -n 80 "$SCRATCH/demo/runs/NAME/slurm-123.out"
+EOF
+shk exec -- cat /etc/agents/AGENTS.md /etc/agents/slurm.md
+```
+
+- Script form (no command): a login `bash -l -s` reads the script from stdin, so `module`, `ml`, `sh_part`, `$SCRATCH` and `$GROUP_HOME` work. A terminal on stdin is exit 2 before anything runs.
+- Argv form (`-- CMD ARG...`): exactly that argv, with no remote expansion; stdin is forwarded too. The caller's local shell expands `$VAR` before shk sees it (on a workstation `$SCRATCH` is empty): use the script form for cluster variables and pipes.
+- `--timeout DUR` bounds the call: default 120 s, forms `30s`, `90m`, `2h` or `H:MM:SS`. The remote command runs under GNU `timeout`; a local backstop ends the call if the remote side does not end, and then the remote side may still be running.
+- Exit status: the remote command's; 124 (137 after the kill) when the timeout fired; 2 for a usage error; 255 when shk or ssh failed. A failure of shk's own leaves stdout empty and prints `shk: TOKEN: MESSAGE` (and `shk: hint: HINT`) on stderr: act on `auth_required` and `unavailable` as on exit 4 above. As with ssh, a remote command that itself exits 255 cannot be told apart from a transport failure.
+
 ## Short work
 
 A check of seconds, an environment build, a compile, a CPU or GPU test of a few minutes or a project's test suite runs on the first rung that can hold it. Sherlock's numbered rules decide; nothing here widens them.
 
 1. Workstation: CPU test suites, lint, `shk submit --dry-run`.
-2. Login node, directly or over `sherlock-plain`: reads, checks of seconds, small pure-Python installs; never compiling, Conda, CUDA or ML stacks.
+2. Login node, directly or through `shk exec`: reads, checks of seconds, small pure-Python installs; never compiling, Conda, CUDA or ML stacks.
 3. One `dev` run: compiling, heavy installs, tests beyond seconds, a GPU smoke test.
 4. A short batch job through `shk submit`: whatever exceeds `dev` (time, memory, the production GPU class).
 5. The production job.
 
-A `dev` run is one blocking `srun`. From a workstation it goes over the master with the local script on stdin, so nothing is staged (first line); on a login node run the second line. `bash -l` gives the script `module`, `ml` and `sh_part`.
+A `dev` run is one blocking `srun` through `shk exec` with the local script on stdin, so nothing is staged; the same line serves a workstation (over the master) and a login node (run locally). `bash -l` gives the script `module`, `ml` and `sh_part`. Exec's `--timeout` must exceed `--time` plus a start allowance (the 120 s default would end a longer run), and the harness tool-call timeout must exceed exec's; an exec timeout (124 or 137) is a killed call (see below).
 
 ```sh
-ssh -oBatchMode=yes -oProxyCommand=false sherlock-plain \
-  'srun --partition=dev --time=10 --cpus-per-task=2 --mem=4G bash -l -s' < check.sh
-srun --partition=dev --time=10 --cpus-per-task=2 --mem=4G bash -l -s < check.sh
+shk exec --timeout 15m -- srun --partition=dev --time=10 --cpus-per-task=2 --mem=4G bash -l -s < check.sh
 ```
 
 - Request explicitly: `--time` in minutes close to the expected runtime (site rule 2), CPUs and memory. `dev` allows 2 h at most (1 h default), and a request above a partition's limit pends, possibly indefinitely, or is rejected where the site enforces partition limits at submission (Slurm's documented behavior; not observed on Sherlock), so never ask for more. `--mem=4G` is `sh_dev`'s own default and fits both per-user caps the site documentation states ("4 cores + 2 GPUs/user", "2 cores and 8 GB"); neither cap is observed. Read the limits with `sh_part` in a login shell.
@@ -56,7 +71,7 @@ srun --partition=dev --time=10 --cpus-per-task=2 --mem=4G bash -l -s < check.sh
 - One blocking, attended call: in the foreground, or as a background command that the harness tracks, with a tool-call timeout above `--time` plus a start allowance. Never `nohup`, a plain `&`, `tmux`, `screen` or `salloc --no-shell`.
 - `sh_dev` takes no command and opens an interactive shell; a command given to `salloc` runs on the login node where `salloc` was invoked. Neither is the agent's path. A user may open `sh_dev` and run the agent inside it: that session is an allocation to use fully.
 - Observed, CPU only: the call needs no pty, srun printed the job id on stderr (`srun: job N queued and waiting for resources`) before the script ran, the call returns the script's exit status, the run started within seconds, and a `dev` node reached PyPI, GitHub and conda-forge. By Slurm's source srun prints that line only for a request that queues, as both runs did, and no id for an allocation granted at once: begin the script with `echo "job $SLURM_JOB_ID"`, so that after a lost call N is in the stderr or the stdout received so far.
-- A lost or killed call leaves the job running and its `srun` client on the login node (observed 75 s after the kill); unless cancelled, both last until the script ends or the time limit (inferred). Wait 60 s and read the job once with `shk status --job-id N`; if it is still `live` (pending or running), end it with `scancel N`, that exact id (over `sherlock-plain` from a workstation; `shk cancel` addresses only shk job names), and move work that does not fit a bounded call into a batch job.
+- A lost or killed call leaves the job running and its `srun` client on the login node (observed 75 s after the kill); unless cancelled, both last until the script ends or the time limit (inferred). Wait 60 s and read the job once with `shk status --job-id N`; if it is still `live` (pending or running), end it with `scancel N`, that exact id (`shk exec -- scancel N` from a workstation; `shk cancel` addresses only shk job names), and move work that does not fit a bounded call into a batch job.
 - `--immediate=SECONDS` bounds the wait for an allocation: Sherlock accepts it (observed); its refusal path is not observed. Without it a request that cannot start pends and the call blocks.
 - When `dev` cannot serve the work (more than 2 h, more than its per-user caps, the production GPU class, a call the session cannot hold), run a short batch job through `shk submit` (`--dry-run` first, then one bounded `shk wait`), aggregated to 10 useful minutes or more, for example the test suite with the first production-sized unit; never pad.
 - Record the job id, node, exit status, versions and loaded modules, and timings; say whether a GPU result comes from a `dev` slice.
@@ -196,12 +211,10 @@ Run it from an agent so that it costs no turns and still ends by itself:
 
 Site rule 5 allows it: "To reach a compute node, `ssh` to it from a login node while you have a job running there." Use it for what the logs in the run directory and `shk status` cannot show: GPU load and memory, a process that hangs, files in the node-local job directory. The node is the `nodes` field of the job's record under `details.queue` (or `details.accounting`) in `shk status --task T --details` (for a multi-node job a host list expression).
 
-From a workstation the look goes over the master with the local script on stdin (first line); on a login node run the second line.
+The look is one `shk exec` call with the local script on stdin; the same line serves a workstation (over the master, then from the login node to NODE) and a login node.
 
 ```sh
-ssh -oBatchMode=yes -oProxyCommand=false sherlock-plain \
-  'ssh -oBatchMode=yes -oConnectTimeout=20 NODE bash -s' < look.sh
-ssh -oBatchMode=yes -oConnectTimeout=20 NODE bash -s < look.sh
+shk exec -- ssh -oBatchMode=yes -oConnectTimeout=20 NODE bash -s < look.sh
 ```
 
 - One bounded call per look, with every check in the one script and a tool-call timeout: `nvidia-smi`, `ps -u "$(id -u)" -o pid,etime,pcpu,rss,args`, a stack dump of your own process, `ls` or `tail` in the node-local job directory. Never `watch`, a loop, a session left open, `tmux` or `screen` (site rules 1 and 10). Look again only when something needs it, never on a schedule.
@@ -267,6 +280,7 @@ On a login node or inside an allocation `shk` uses the local executor (no ssh); 
 ## Never
 
 - Authenticate for the user, retry a login in a loop, or store passwords or MFA secrets.
+- Run a command on a login host with raw ssh when `shk exec` does it.
 - Run raw `sbatch`, `scancel` or `squeue` loops over ssh when `shk` covers the task, or `scancel -u $USER`.
 - Poll with `watch` or a `shk status` loop, detach `shk wait` so that it outlives the session, or use a wait to re-prompt an agent.
 - Kill a process on a compute node, or loop or keep open an `ssh` session to one.

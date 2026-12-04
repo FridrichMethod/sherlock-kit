@@ -12,7 +12,7 @@ recommended practice.
 
 The rules follow Sherlock's agent instructions, `/etc/agents/AGENTS.md` and the
 four topic files beside it, as last modified on the dates below. Both rules
-files carry `Reviewed 2026-12-01`, the date of their last comparison with those
+files carry `Reviewed 2026-12-04`, the date of their last comparison with those
 files; `tests/test_release_metadata.py` pins that date.
 
 | File | Last modified | Topics |
@@ -25,14 +25,15 @@ files; `tests/test_release_metadata.py` pins that date.
 
 Human documentation: <https://www.sherlock.stanford.edu/docs/>.
 
-Read the site files from the workstation with an attended, read-only `cat`
-over the user's existing control master, as the workstation rules file does for
-`AGENTS.md`; the command rides the master and cannot log in. Before a rules
-change that touches site policy, re-read all five site files, note each file's
-last-modified date and compare any changed file with both rules files. Then set
-the `Reviewed` date to the date of that re-read, whether or not a site file
-changed, in both rules files and in `tests/test_release_metadata.py`, and
-update the table above and the sections below.
+Read the site files from the workstation with an attended, read-only
+`shk exec -- cat` over the user's existing control master, as the workstation
+rules file does for `AGENTS.md`; the command rides the master and cannot log
+in. Before a rules change that touches site policy, re-read all five site
+files, note each file's last-modified date and compare any changed file with
+both rules files. Then set the `Reviewed` date to the date of that re-read,
+whether or not a site file changed, in both rules files and in
+`tests/test_release_metadata.py`, and update the table above and the sections
+below.
 
 ## Where each site rule lands
 
@@ -99,7 +100,7 @@ How the rules files carry particular site rules:
   for an interactive session, or `sbatch`), never on a login node. Login nodes
   have no GPUs. The rules files therefore allow light work on a login node
   (the workstation file's light commands, small pure-Python installs and
-  checks of seconds over `sherlock-plain`, the cluster file's login-node list)
+  checks of seconds through `shk exec`, the cluster file's login-node list)
   and send heavy work, compiling, heavy installs and tests beyond seconds to
   jobs. The boundary is "seconds". The small-install allowance is the
   toolkit's reading of rule 1's "job preparation": the site's human Python
@@ -175,11 +176,11 @@ How the rules files carry particular site rules:
   client of a session left open on a node would be. Hence "bounded", "no
   loops" and, in the workstation file, "never kill there"; the cluster file
   forbids killing compute processes in the same item. From a workstation the
-  call has two hops: bounded noninteractive OpenSSH over the control master
-  to a login node, which the Connection section allows, and `ssh` from
-  there, as the rule words it. `slurm.md` says that work beyond the
-  login-node list "runs on compute nodes, reached through Slurm only"; that
-  sentence is recommended practice about where work runs, and the numbered
+  call has two hops: `shk exec` over the control master to a login node,
+  which the Connection section allows, and `ssh` from there, as the rule
+  words it. `slurm.md` says that work beyond the login-node list "runs on
+  compute nodes, reached through Slurm only"; that sentence is recommended
+  practice about where work runs, and the numbered
   rule names `ssh` for a node that already runs the user's job. "Light"
   rests on the site's human documentation (recommended practice): the session
   "will be attached to your running job", what it uses counts "towards your
@@ -205,7 +206,8 @@ How the rules files carry particular site rules:
   and after compaction, keep the requirement in handoffs, memory is no
   substitute, and reminders are not filtered. `shk` removes the login banner
   from the output it parses but writes each banner line once per process to
-  stderr, so the reminder still reaches the agent.
+  stderr, and `shk exec` passes stderr through unchanged, so the reminder
+  still reaches the agent.
 - The site sanctions purge evasion with account termination on the first
   occurrence. Both files forbid extending scratch lifetime by touch, rewrite,
   copy-over or refresh helpers, even once, and name that sanction; the site
@@ -352,11 +354,14 @@ These are `shk` decisions, labeled as such in the rules, not site requirements:
 - A live job name is never submitted twice; a finished one only with
   `--resubmit REASON`.
 - `shk cancel` is scoped to one job name and the current UID. Routine cancellation of exact verified own jobs in an authorized task may proceed; tell the user why, since `shk cancel` records no reason. Ask for unclear ownership/scope, unrelated work, broad cancellation, or material irreversible loss of important progress/results. Never cancel all of the user's jobs (`scancel -u $USER`), although the site does not forbid it.
-- Remote work goes only through `shk` or bounded OpenSSH over the user's
-  control masters, and batch jobs only through `shk submit`, never raw
-  `sbatch` over ssh. The one job outside `shk` is a bounded `dev` run,
-  `srun --partition=dev --time=MIN CMD`, since `dev` takes no batch jobs (see
-  the rule 1 bullets under "Where each site rule lands").
+- Remote work goes through `shk`: commands on a login node through
+  `shk exec`, never raw ssh; transfers through `shk push` and `shk pull`, or,
+  for a file outside a manifest, rsync or scp over the data master
+  (`sherlock-dtn`). Batch jobs go only through `shk submit`, never raw
+  `sbatch`. The one job outside `shk`'s job commands is a bounded `dev` run
+  through `shk exec`, `srun --partition=dev --time=MIN CMD`, since `dev`
+  takes no batch jobs (see the rule 1 bullets under "Where each site rule
+  lands").
 - Changes to a pending job, and to an array's throttle, go through
   `shk update`, never raw `scontrol update`: one field group per call, a time
   limit only decreased (Slurm accepts a pending increase up to the partition's
