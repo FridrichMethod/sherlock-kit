@@ -91,8 +91,8 @@ def invocation(tokens: list[str]) -> list[tuple[str, list[str]]]:
     for token in tokens:
         if skip:
             skip = False
-        elif token in ("&&", "||", ";", "shk"):
-            break
+        elif token in ("&&", "||", ";", "shk") or (command and token == "--"):
+            break  # after a bare --, the words are a remote command's, not shk options
         elif command is None and token.split("=")[0] in GLOBAL_VALUE:
             skip = "=" not in token
         elif command is None and not token.startswith("-"):
@@ -357,6 +357,12 @@ class MentionedCliTests(unittest.TestCase):
                 ("status", ["--all"]),
                 ("rules", []),
             ],
+        )
+
+    def test_a_bare_double_dash_ends_the_options(self):
+        self.assertEqual(
+            mentions("`shk exec --timeout 15m -- srun --partition=dev --time=10 bash -l -s`"),
+            [("exec", ["--timeout"])],
         )
 
     def test_site_is_a_global_option_with_a_value(self):
