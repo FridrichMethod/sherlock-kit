@@ -188,7 +188,8 @@ waiting and preemption sentences. Its statements come from:
 | Statement | Kind | Source |
 |---|---|---|
 | No development, debug or test partition is documented; `preempt` is the only partition in the packaged table, and the site has three | site, toolkit | SLURM on Marlowe ("There are three partitions: preempt, batch, and hero."), and no page names another; the partition table lists only `preempt` ([partition profiles](#partition-profiles)) |
-| CPU work and test suites run on the workstation or on Sherlock; CPU-only work of a Marlowe task may also run on Marlowe, on a login node or in a CPU-only job | owner | owner decision 2 below |
+| CPU work and test suites run on the workstation or on Sherlock | toolkit | the skill's rung order puts unbilled compute first; every Marlowe job is billed (Apply for Access) |
+| CPU-only work of a Marlowe task may also run on Marlowe, on a login node or in a CPU-only job | owner | owner decision 2 below |
 | A login node, in a session there or through `shk --site marlowe exec` from a workstation session, takes short, light commands, compiling and environment builds; the site's sentence is quoted | site, owner | Usage Violations, "Do not degrade the shared nodes"; owner decision 4 below |
 | Large environments go under `/projects/PROJECT` or scratch, not the small home | site | Filesystems, Conda, FAQ |
 | Exec's script form has `module` and its argv form does not; a login node has no GPU | observed, toolkit | the script form is a login `bash -l -s`, and login shells have Lmod ([hosts, shells and identity](validation/observed-marlowe.md#hosts-shells-and-identity)); the argv form runs in a non-login shell, where `module` is not defined ([Slurm client environment](validation/observed-marlowe.md#slurm-client-environment)); [login nodes](validation/observed-marlowe.md#login-nodes) |
