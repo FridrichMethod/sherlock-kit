@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+`shk exec` runs a caller's command on the cluster through shk, so the rules
+and skills of both sites no longer teach raw ssh commands on a login host. On
+Marlowe, the owner allows CPU-only work of a task to run there within a bound
+that needs no separate yes. No other command, option or reply key changed;
+every rules file and both skills changed.
+
+- `shk exec [--timeout DUR] [-- CMD [ARG ...]]` runs one command on the
+  site's control host over the user's master, after the same `ssh -O check`
+  as every command, so it never logs in; on a login node or inside a job it
+  runs locally. Without CMD it runs a login `bash -l -s` that reads its script
+  from stdin (a terminal on stdin is exit 2 before anything runs); with
+  `-- CMD ARG...` it runs exactly that argv, nothing expanded remotely. stdin,
+  stdout and stderr pass through unchanged and the exit status is the
+  command's: exec is the one command outside the JSON and exit-code table. The
+  command runs under GNU `timeout --kill-after=10s` (`--timeout` default
+  120 s; `30s`, `90m`, `2h` or `H:MM:SS`): exit 124, or 137 after the kill; a
+  local backstop kills the local process group if no status arrives. A
+  failure of shk itself (`auth_required`, `unavailable`, `config_invalid`,
+  `site_mismatch`, `site_required`, `executor_invalid`) is exit 255 with an
+  empty stdout and `shk: TOKEN: MESSAGE` (and `shk: hint: HINT`) on stderr.
+  On Marlowe the site's Slurm client environment runs in front of the command,
+  and exec runs off Sherlock only when `--site` names the site: a found
+  Marlowe configuration without `--site marlowe` is exit 255 `site_required`.
+- Rules: the Sherlock workstation file reads `/etc/agents/AGENTS.md` with
+  `shk exec -- cat` and sends light commands, reads, small installs and checks
+  of seconds on a login host through `shk exec`, never raw ssh; transfers and
+  the login hints are unchanged. The Marlowe workstation file does the same
+  with `shk --site marlowe exec`. Both Sherlock files carry
+  `Reviewed 2026-12-04` after a re-read of the five site files, none of which
+  had changed.
+- Owner decision for Marlowe (both Marlowe rules files, the Marlowe skill and
+  `docs/marlowe-policy.md`): CPU-only work of a Marlowe task may run on
+  Marlowe, light work on a login node and more in CPU-only `preempt` jobs
+  through `submit`. Such a job needs no separate yes while it requests at most
+  32 CPU-hours and the task's requests, every attempt counted, stay at most
+  200; larger CPU work, any GPU, and `srun` or `salloc` still need the user's
+  authorization. This replaces the rule that sent CPU-only work other than the
+  preparation or check of a Marlowe GPU job to the workstation or Sherlock.
+- Both skills run the `dev` run, the look at a job's node, the `scancel` after
+  a lost call and Marlowe login-node commands through `shk exec`, and gain a
+  short Exec section. Projects pick this up with their next unpinned install;
+  rerun `shk install-skill` with the same `--rules` to replace the installed
+  skill and rules.
+
 ## 0.15.0
 
 `shk wait` can also end when a watched job starts, a task fails while others
