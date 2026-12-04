@@ -36,7 +36,7 @@ default site.
 | `allocation.py` | local worker PID and allocation/step evidence, strict field parsing, actual resources and GPU SKU candidates of the node records |
 | `transfer.py` | `push`, payload-only `pull`, `manifest` |
 | `install.py` | `rules`, `install-skill` |
-| `remote_exec.py` | `exec`: the `--timeout` parse, the remote argv (script or argv form, the GNU `timeout` wrapper behind a waiting `sh`, the Marlowe prelude), `site_required`, the run with inherited streams, the local backstop and the exit statuses |
+| `remote_exec.py` | `exec`: the `--timeout` parse, the remote argv (script or argv form, GNU `timeout` behind a waiting `sh` over ssh and bare with the local executor, the Marlowe prelude), `site_required`, the run with inherited streams, the local backstop and the exit statuses |
 | `data/remote/*.sh` | the fixed POSIX `sh` programs run on the login node, and `site-env.sh`, the prelude for a site whose Slurm clients are not on the login `PATH`; `exec` is the one command that runs a caller's command instead |
 | `data/partitions.json`, `data/partitions-marlowe.json` | the partition table of each site |
 | `data/rates-marlowe.json` | Marlowe's rate table, read by `rates.py` |
@@ -132,20 +132,25 @@ captured: nothing is parsed, filtered or wrapped in JSON, so the Sherlock
 banner reaches the caller on stderr unchanged (site rule 12), and nothing is
 written locally.
 
-The remote argv runs as
-`sh -c 'timeout "$@"; exit' shk-exec --kill-after=10s SECONDS ARGV...`
-(`--timeout`, default 120 s): GNU `timeout` signals the command's process
-group, so the remote side ends by itself and leaves nothing on the login node
-(site rule 1). The waiting `sh` outlives the KILL that `timeout` sends its own
-process group and exits 137, an ordinary exit status that sshd passes on; the
-ssh client would turn a death by signal into 255. The `; exit` keeps a `sh`
-that is bash from replacing itself with `timeout`. A local backstop kills the
-local process group when the child outlives that bound plus the connect
-timeout and a margin, and reports that the remote side may still be running.
-On Marlowe the site prelude ([remote environment](#remote-environment)) runs
-in front, in both executors, so the Slurm clients and `SLURM_CONF` are there
-in both forms; whether a login `bash -l` keeps the appended `PATH` entry is
-not observed.
+The command runs under GNU `timeout --kill-after=10s SECONDS` (`--timeout`,
+default 120 s), which signals the command's process group, so the remote side
+ends by itself and leaves nothing on the login node (site rule 1). A local
+backstop kills the child's process group when the child outlives that bound
+plus the connect timeout and a margin, and reports that the remote side may
+still be running. Over ssh the remote argv is
+`sh -c 'timeout "$@"; exit' shk-exec --kill-after=10s SECONDS ARGV...`: the
+waiting `sh` outlives the KILL that `timeout` sends its own process group and
+exits 137, an ordinary exit status that sshd passes on, where OpenSSH reports
+a death by signal as 255; the `; exit` keeps a `sh` that is bash from
+replacing itself with `timeout`. The local executor runs the bare
+`timeout --kill-after=10s SECONDS ARGV...` as the session leader of the child
+(the Marlowe prelude `exec`s it): a session leader cannot take a process
+group of its own, so `timeout` stays in the group that the backstop and an
+interrupt kill, and its own KILL reaches the caller as 137, the 128 + N that
+`exec` reports for a death by signal N. On Marlowe the site prelude
+([remote environment](#remote-environment)) runs in front, in both executors,
+so the Slurm clients and `SLURM_CONF` are there in both forms; whether a login
+`bash -l` keeps the appended `PATH` entry is not observed.
 
 The exit status is the remote command's, and 124 or 137 means that the
 timeout fired. A failure of `shk`'s own (`auth_required`, `unavailable`,
