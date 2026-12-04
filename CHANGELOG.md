@@ -22,14 +22,15 @@ same `--rules` to replace the installed skill.
   `docs/validation/observed-marlowe.md`.
 - `shk cancel --job-id N ... --indices LIST --pending` is gone, and with it the
   options of that form (`--expect-name`, `--expect-token`, `--indices`,
-  `--pending`, `--never-started`, `--dry-run`) and the `cancel-pending.sh`
-  remote program. Any of them on `shk cancel` is now an argparse usage error:
-  exit 2 before any remote call, nothing cancelled. To stop an array, cancel
-  its whole name with `shk cancel --task` or `--name`; to run fewer of its
-  elements at once, lower its throttle with `shk update --throttle`. Both
-  skills drop the form, and the Marlowe skill its `cancel --job-id` version
-  floor. The observed Sherlock evidence keeps the stored `aftercorr`
-  dependency between two held arrays, which the submit reference cites.
+  `--pending`, `--never-started`, `--dry-run`) and the `array.sh` and
+  `cancel-pending.sh` remote programs. Any of them on `shk cancel` is now an
+  argparse usage error: exit 2 before any remote call, nothing cancelled. To
+  stop an array, cancel its whole name with `shk cancel --task` or `--name`;
+  to run fewer of its elements at once, lower its throttle with
+  `shk update --throttle`. Both skills drop the form, and the Marlowe skill its
+  `cancel --job-id` version floor. The observed Sherlock evidence keeps the
+  stored `aftercorr` dependency between two held arrays, which the submit
+  reference cites.
 
 ## 0.16.0
 
