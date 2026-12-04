@@ -295,8 +295,7 @@ most a `submit` of a fixed next stage); the authorized bound covers every job
 the script can submit and every attempt; and no job waits or polls: stages
 chain with `--after-ok`, and the wait runs on the workstation or in a
 login-node session. The site's documentation states no rule on such jobs;
-this is the stricter reading of the owner's rule that CPU-only work which
-neither prepares nor checks a Marlowe GPU job runs off Marlowe.
+these are toolkit rules.
 
 The Marlowe skill carries one job-script template, for the walltime:
 `--signal=B:USR1@T` before the time limit, the workload stopped with a
