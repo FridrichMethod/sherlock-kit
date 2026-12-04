@@ -457,6 +457,14 @@ seconds.
   `.claude/rules/`; `--site marlowe` in a Sherlock project was exit 1
   `site_mismatch`.
 
+On 2026-12-04, with the code released in 0.16.0, from a scratch directory without a
+configuration, `shk --site marlowe exec` in its script form ran on login node
+`login-01` in 0.2 s: `sbatch` and `squeue` resolved under
+`/cm/shared/apps/slurm/current/bin`, `module` was defined, `SLURM_CONF` named
+`/cm/shared/apps/slurm/var/etc/slurm/slurm.conf` and `SLURM_JOB_ID` was unset,
+so the site prelude survives the login shell. Lmod's
+`The system default contains no modules` came on stderr only.
+
 ## shk inside a batch job
 
 One CPU-only job on `preempt` (1 task, 1 CPU, 1 GB, a 10-minute limit,

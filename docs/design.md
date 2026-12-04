@@ -1,4 +1,4 @@
-# Design (0.15.0)
+# Design (0.16.0)
 
 `shk` is a thin, stateless interface between an agent and Sherlock's Slurm and
 filesystems. It answers three questions with as little machinery as possible:
@@ -915,8 +915,9 @@ The pull contract is payload-only:
   site's bin directory appended, and the configuration that `SLURM_CONF`
   names.
 - `exec` bounds a call and cannot log in, but checks nothing in the command.
-  After its local backstop fires, the remote side may still be running, and
-  whether a signalled `srun` ends its `dev` allocation is not observed.
+  After its local backstop fires, the remote side may still be running; an
+  `srun` that exec's own timeout signals ends its `dev` job
+  ([observed](validation/observed-slurm.md#commands-through-shk-exec)).
 - Provenance lives in the run directory and is purged with scratch.
 - Reply records are separated by LF only: the `SHK_SPEC` payload is flattened
   remotely, but an LF inside a job name or comment that `squeue`, `sacct` or

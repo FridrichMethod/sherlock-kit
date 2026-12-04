@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
 
 `shk exec` runs a caller's command on the cluster through shk, so the rules
 and skills of both sites no longer teach raw ssh commands on a login host. On
@@ -33,18 +33,25 @@ every rules file and both skills changed.
   `Reviewed 2026-12-04` after a re-read of the five site files, none of which
   had changed.
 - Owner decision for Marlowe (both Marlowe rules files, the Marlowe skill and
-  `docs/marlowe-policy.md`): CPU-only work of a Marlowe task may run on
-  Marlowe, light work on a login node and more in CPU-only `preempt` jobs
-  through `submit`. Such a job needs no separate yes while it requests at most
-  32 CPU-hours and the task's requests, every attempt counted, stay at most
-  200; larger CPU work, any GPU, and `srun` or `salloc` still need the user's
-  authorization. This replaces the rule that sent CPU-only work other than the
-  preparation or check of a Marlowe GPU job to the workstation or Sherlock.
+  `docs/marlowe-policy.md`): CPU-only work of a Marlowe task runs on the
+  workstation first; what the workstation cannot hold may run on Marlowe,
+  light work on a login node and more in CPU-only `preempt` jobs through
+  `submit`. Such a job, each array element counted as one, needs no separate
+  yes while it requests at most 32 CPU-hours and the task's requests, every
+  attempt counted, stay at most 200; larger CPU work, any GPU, and `srun` or
+  `salloc` still need the user's authorization. This replaces the rule that
+  sent CPU-only work other than the preparation or check of a Marlowe GPU job
+  to the workstation or Sherlock; the Marlowe skill no longer sends a Marlowe
+  task's CPU work to Sherlock.
 - Both skills run the `dev` run, the look at a job's node, the `scancel` after
   a lost call and Marlowe login-node commands through `shk exec`, and gain a
   short Exec section. Projects pick this up with their next unpinned install;
   rerun `shk install-skill` with the same `--rules` to replace the installed
-  skill and rules.
+  skill and rules. Both skills name 0.16.0 as the version that `exec` needs.
+- Observed live and recorded under `docs/validation/`: exec on a Sherlock and
+  a Marlowe login node (exit statuses, stdin, 124 and 137, nothing left
+  running), and a `dev` run that exec's timeout ends, in which `srun` cancels
+  its job; the Sherlock skill's text on a killed `dev` call follows.
 
 ## 0.15.0
 

@@ -33,7 +33,7 @@ These rules cover an agent session on a Marlowe login node. Marlowe only: Sherlo
 ### Cost and waiting
 - Site: usage is charged to the PI, CPU-only jobs included.
 - Treat every attempt as billed, failed and requeued ones too.
-- Owner: a real submit or allocation needs the user's authorization of that campaign. State the upper bound you ask for, tasks x GPUs and CPUs x walltime x (1 + retries); the yes covers exactly that. CPU-only work of a Marlowe task may run on Marlowe: light work on a login node, more in CPU-only `preempt` jobs through `submit`, without a separate yes while each requests at most 32 CPU-hours (e.g. 8 CPUs x 4 h) and the task at most 200, every attempt counted.
+- Owner: a real submit or allocation needs the user's authorization of that campaign. State the upper bound you ask for, tasks x GPUs and CPUs x walltime x (1 + retries); the yes covers exactly that. CPU-only work of a Marlowe task may run on Marlowe: light work on a login node, more in CPU-only `preempt` jobs through `submit`, without a separate yes while each job or array element requests at most 32 CPU-hours and the task at most 200, every attempt counted.
 - The start time in a preflight or test-only reply is not a prediction on Marlowe; never relay it as one. Observed: small GPU requests usually start within hours, requests near a whole node can wait days, and shorter limits tend to start sooner.
 - After a submit, report the job id; end the turn or, to be woken, run one bounded `shk --site marlowe wait --task T --timeout DUR` in this attended session's background; act on `wait.outcome`; never detach it, schedule or re-prompt agents.
 

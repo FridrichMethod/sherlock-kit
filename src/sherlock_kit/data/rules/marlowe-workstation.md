@@ -12,7 +12,7 @@ These rules cover Stanford's Marlowe only: Sherlock work follows the Sherlock ru
 ### Connection
 - Owner: agent sessions here may drive Marlowe over the user's open `marlowe-plain` master, as a session on Marlowe would.
 - Every Marlowe command is `shk --site marlowe ...`, plus `--project-dir DIR` when the Marlowe configuration is not the nearest; exit 1 `site_mismatch` means the nearest is another cluster's. A reply that names its `executor` without `"site": "marlowe"` came from Sherlock: stop and check.
-- Light reads and checks and (owner) environment builds may run through `shk --site marlowe exec`, never raw ssh; without that `--site` it reaches Sherlock or exits 255 `site_required`.
+- Light reads and checks and (owner) environment builds may run through `shk --site marlowe exec`, never raw ssh; without `--site marlowe` it may reach Sherlock.
 - Exit 4 `auth_required`: ask the user to run the hint (`ssh marlowe-plain`), then retry once. `unavailable` with a `~/.ssh/config` hint: the user fixes what it names; a new login will not help. A sandbox startup failure or local socket permission denial is not a missing master: request per-command approval and retry once; never disable the sandbox. Other exit 4: run `shk --site marlowe doctor`, retry once after a minute, then stop and report.
 
 ### Jobs
@@ -29,7 +29,7 @@ These rules cover Stanford's Marlowe only: Sherlock work follows the Sherlock ru
 ### Cost and waiting
 - Site: usage is charged to the PI, CPU-only jobs included.
 - Treat every attempt as billed, failed and requeued ones too.
-- Owner: a real submit or allocation needs the user's authorization of that campaign. State the upper bound you ask for, tasks x GPUs and CPUs x walltime x (1 + retries); the yes covers exactly that. CPU-only work of a Marlowe task may run on Marlowe: light work on a login node, more in CPU-only `preempt` jobs through `submit`, without a separate yes while each requests at most 32 CPU-hours (e.g. 8 CPUs x 4 h) and the task at most 200, every attempt counted.
+- Owner: a real submit or allocation needs the user's authorization of that campaign. State the upper bound you ask for, tasks x GPUs and CPUs x walltime x (1 + retries); the yes covers exactly that. CPU-only work of a Marlowe task that the workstation cannot hold may run on Marlowe: light work on a login node, more in CPU-only `preempt` jobs through `submit`, without a separate yes while each job or array element requests at most 32 CPU-hours and the task at most 200, every attempt counted.
 - The start time in a preflight or test-only reply is not a prediction on Marlowe; never relay it as one. Observed: small GPU requests usually start within hours, requests near a whole node can wait days, and shorter limits tend to start sooner.
 - After a submit, report the job id and end the turn or, to be woken, run one bounded `shk --site marlowe wait --task T --timeout DUR` in the background and act on `wait.outcome`. Never detach it, schedule or re-prompt agents.
 

@@ -241,6 +241,36 @@ and a request above the 2-hour maximum, which by Slurm's documentation of
 `EnforcePartLimits` is `ALL` or `ANY`, which rejects it at submission
 (Sherlock's value is [not determinable](#not-observed-live)).
 
+## Commands through shk exec
+
+Run on 2026-12-04 from a workstation over the control master with the code
+released in 0.16.0 (`shk exec` from a scratch directory without a configuration), all
+on one login node; CPU only.
+
+- `shk exec -- true` took 0.1 s, three times in a row. Every call printed the
+  site banner (`Automated tools: read and follow /etc/agents/AGENTS.md ...`)
+  on stderr and nothing else, so stdout carried only the command's output.
+- The script form (a login `bash -l -s` reading stdin) took 0.7 s and found
+  `module`, `ml` and `sh_part`, with `$SCRATCH` and `$GROUP_HOME` set.
+  `shk exec -- cat /etc/agents/AGENTS.md` printed the site file byte for byte
+  equal to a raw ssh read of the same morning.
+- `shk exec -- sh -c 'exit 7'` returned 7, and `printf 'echo hi\n' | shk exec -- bash -s` printed `hi`: argv form forwards stdin.
+- `shk exec --timeout 5s -- sleep 60` returned 124 after 5.2 s. A command
+  that ignores SIGTERM (`sh -c 'trap "" TERM; sleep 60'`, `--timeout 3s`)
+  returned 137 after 13.1 s, with
+  `shk-exec: line 1: PID Killed                  timeout "$@"` on stderr from
+  the waiting `sh`. After each, `pgrep -x sleep` for the user on that login
+  node found nothing.
+- A `dev` run through exec
+  (`shk exec --timeout 5m -- srun --partition=dev --time=2 --cpus-per-task=1 --mem=1G bash -l -s < check.sh`)
+  took 19.2 s, the queue wait included, and returned the script's 0; the job
+  record showed `COMPLETED` after 7 s.
+- The same with `--timeout 30s` and a script that sleeps for 100 s returned
+  124 after 34.2 s. `srun` printed `srun: forcing job termination` and
+  `STEP N.0 ... CANCELLED ... DUE to SIGNAL Killed` on stderr. 79 s later
+  `sacct` showed the job `FAILED` with exit code `0:9` after 30 s, and
+  `squeue` no longer listed it: the signalled `srun` ended its allocation.
+
 ## A node with a running job
 
 Site rule 5 names the way to a compute node: `ssh` to it from a login node
