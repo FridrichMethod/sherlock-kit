@@ -865,22 +865,20 @@ def _mutate(
     return Reply(marker, value, lines)
 
 
-def _unknown(
-    ctx: Context, name: str, selector: str, detail: str, command: str = "status"
-) -> Outcome:
-    """Exit 5: the mutation may or may not have happened; only a later read can tell."""
+def _unknown(ctx: Context, name: str, selector: str, detail: str) -> Outcome:
+    """Exit 5: the mutation may or may not have happened; only a later status can tell."""
     later = _iso(ctx.clock() + CADENCE)
     project_dir = ctx.config.root if ctx.config else None
     if project_dir is None:
         project_dir = Path(ctx.project_dir or ctx.cwd or Path.cwd()).expanduser().resolve()
-    prefix = shlex.join([
+    command = shlex.join([
         "shk",
         "--project-dir",
         str(project_dir),
         *sites.selector(ctx.site),
         "--executor",
         ctx.executor().kind,
-        command,
+        "status",
     ])
     return Outcome(
         {
@@ -888,7 +886,7 @@ def _unknown(
             "action": "unknown",
             "name": name,
             "detail": detail,
-            "next": f"{prefix} {selector} (not before {later})",
+            "next": f"{command} {selector} (not before {later})",
         },
         EXIT_UNKNOWN,
     )
