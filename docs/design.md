@@ -136,18 +136,19 @@ The command runs under GNU `timeout --kill-after=10s SECONDS` (`--timeout`,
 default 120 s), which signals the command's process group, so the remote side
 ends by itself and leaves nothing on the login node (site rule 1). A local
 backstop kills the child's process group when the child outlives that bound
-plus the connect timeout and a margin, and reports that the remote side may
-still be running. Over ssh the remote argv is
+plus the connect timeout and a margin, and over ssh reports that the remote
+side may still be running. Over ssh the remote argv is
 `sh -c 'timeout "$@"; exit' shk-exec --kill-after=10s SECONDS ARGV...`: the
 waiting `sh` outlives the KILL that `timeout` sends its own process group and
 exits 137, an ordinary exit status that sshd passes on, where OpenSSH reports
 a death by signal as 255; the `; exit` keeps a `sh` that is bash from
 replacing itself with `timeout`. The local executor runs the bare
 `timeout --kill-after=10s SECONDS ARGV...` as the session leader of the child
-(the Marlowe prelude `exec`s it): a session leader cannot take a process
-group of its own, so `timeout` stays in the group that the backstop and an
-interrupt kill, and its own KILL reaches the caller as 137, the 128 + N that
-`exec` reports for a death by signal N. On Marlowe the site prelude
+(the Marlowe prelude ends in `exec "$@"`): as the session leader, `timeout`
+cannot leave the child's process group (its `setpgid` fails), so it and the
+command stay in the group that the backstop and an interrupt kill, and its
+own KILL reaches the caller as 137, the 128 + N that `shk exec` reports for a
+death by signal N. On Marlowe the site prelude
 ([remote environment](#remote-environment)) runs in front, in both executors,
 so the Slurm clients and `SLURM_CONF` are there in both forms; whether a login
 `bash -l` keeps the appended `PATH` entry is not observed.
