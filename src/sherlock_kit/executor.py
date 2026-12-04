@@ -11,7 +11,8 @@ socket: no master is ShkError(4, "auth_required") with the hint `ssh HOST` (`ssh
 a data host other than the control host), a client config without a usable ControlPath is
 ShkError(4, "unavailable") with a ~/.ssh/config hint, and -oProxyCommand=false makes a master
 lost after the check fail instead of logging in. An ssh run sends ONE shlex-joined remote
-command.
+command; command(argv) of either executor is the local argv of such a run (for ssh after the
+preflight), which `shk exec` starts with inherited streams.
 
 Each executor knows its site (sites.Site, Sherlock by default). run_program() sends
 ["sh", "-c", <program>, "shk-NAME", *args] for a site whose Slurm clients are on the login PATH
@@ -257,6 +258,11 @@ class SshExecutor:
     def _prefix(self) -> list[str]:
         return [self.ssh, *(option.format(self.connect_timeout) for option in DIAL)]
 
+    def command(self, argv: Sequence[str]) -> list[str]:
+        """The local argv that runs argv on the host as one remote command, after the preflight."""
+        self.preflight()
+        return [*self._prefix(), self.host, shlex.join(argv)]
+
     def run(
         self,
         argv: Sequence[str],
@@ -266,8 +272,7 @@ class SshExecutor:
         timeout: float | None = None,
     ) -> Result:
         """Run argv on the host as one shlex-joined remote command."""
-        self.preflight()
-        command = [*self._prefix(), self.host, shlex.join(argv)]
+        command = self.command(argv)
         timeout = timeout or self.command_timeout
         return _execute(command, stdin, mutation=mutation, timeout=timeout, transport=True)
 
@@ -286,6 +291,10 @@ class LocalExecutor:
         """Use command_timeout seconds unless a run passes its own timeout."""
         self.command_timeout = command_timeout
         self.site = site
+
+    def command(self, argv: Sequence[str]) -> list[str]:
+        """The local argv that runs argv here: argv itself."""
+        return list(argv)
 
     def run(
         self,

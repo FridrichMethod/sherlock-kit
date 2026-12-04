@@ -3,7 +3,9 @@
 Each command module has register(subparsers), whose subcommands set_defaults(handler=fn) with
 fn(args, ctx) -> Outcome. stdout is the payload as JSON, or its "text" verbatim. A ShkError
 prints its payload with its exit code; any other exception prints a traceback on stderr and an
-internal_error payload (exit 1); usage errors stay argparse's exit 2.
+internal_error payload (exit 1); usage errors stay argparse's exit 2. exec (remote_exec) is the
+exception: the command's own output streams on the inherited stdout, and its handler catches
+its own ShkError and returns an empty text with the command's exit status (255 for shk's own).
 
 The site of a command that reaches a cluster (Context.site) is --site, else the site of the
 found configuration, else Sherlock; a --site that names another site than the found
@@ -32,6 +34,7 @@ from sherlock_kit import (
     allocation,
     doctor,
     install,
+    remote_exec,
     sites,
     slurm,
     transfer,
@@ -43,7 +46,16 @@ from sherlock_kit import config as project_config
 from sherlock_kit import executor as executors
 from sherlock_kit.errors import EXIT_ANOMALY, EXIT_LOCAL, EXIT_OK, Outcome, ShkError
 
-MODULES: tuple[ModuleType, ...] = (doctor, slurm, wait, usage, transfer, install, allocation)
+MODULES: tuple[ModuleType, ...] = (
+    doctor,
+    slurm,
+    wait,
+    usage,
+    remote_exec,
+    transfer,
+    install,
+    allocation,
+)
 
 
 def _utc_now() -> datetime:
@@ -144,7 +156,8 @@ def build_parser(modules: Sequence[ModuleType] = MODULES) -> argparse.ArgumentPa
         prog="shk",
         description="Submit and track Slurm jobs and move data on Sherlock. JSON on stdout; "
         "exit 0 ok, 1 local error, 2 usage, 3 refused, 4 unreachable, 5 outcome unknown, "
-        "6 anomaly.",
+        "6 anomaly. exec prints the remote command's own output and exits with its status "
+        "(255 when shk or ssh failed).",
     )
     parser.add_argument(
         "--version", action="store_true", help="print the version and where it came from"

@@ -18,6 +18,7 @@ flag list. [Installation and connection](install.md) covers setup; the
 - Inside a job: [allocation](#allocation),
   [release and requeue](#release-and-requeue),
   [controllers inside a job](#controllers-inside-a-job)
+- Commands on the cluster: [exec](#exec), outside the JSON replies
 - Data: [push](#push), [pull](#pull), [manifest](#manifest)
 - Setup: [doctor](#doctor), [rules and install-skill](#rules-and-install-skill)
 
@@ -51,6 +52,7 @@ shk cancel --job-id N --expect-name NAME --expect-token TOKEN --indices LIST --p
 shk push LOCAL REMOTE [--anywhere]
 shk pull REMOTE LOCAL [--validate NAME] [--replace]
 shk manifest DIR
+shk exec [--timeout DUR] [-- CMD [ARG ...]]
 ```
 
 ## Output
@@ -60,6 +62,9 @@ shk manifest DIR
   text on stderr (exit 2). The `invalid_range` error of `usage` is exit 2 as
   well, but it is checked after the arguments parse and prints the JSON error
   document on stdout.
+- `exec` is the one command outside the JSON replies: stdout carries the
+  output of the command it runs, and `shk` adds nothing to it; see
+  [exec](#exec).
 - `submit`, `status`, `cancel`, `occupancy`, `resources` and
   `usage` report
   `next_check_after`, 60 s after they ran; `wait` reports that of its last
@@ -73,6 +78,10 @@ shk manifest DIR
   may still be running.
 
 ## Exit codes
+
+Every command except `exec` exits with one of these codes; `exec` exits with
+the status of the command it runs, or with 124, 137, 255 or 2 as
+[its exit statuses](#exit-statuses-and-streams) say.
 
 | Code | Meaning |
 |---|---|
@@ -169,6 +178,9 @@ names one site.
   `sherlock`) and never read a configuration: in a Marlowe project
   `shk rules cluster` prints the Sherlock rules and
   `shk --site marlowe rules cluster` the Marlowe ones.
+- `exec` runs on a site other than Sherlock only when `--site` names it: in
+  a Marlowe project a plain `shk exec` is `site_required`; see
+  [exec sites and executors](#exec-sites-and-executors).
 
 What the site sets:
 
@@ -1831,6 +1843,126 @@ and which of them need `--project-dir`. One CPU-only job on Marlowe ran
 ([observed](validation/observed-marlowe.md#shk-inside-a-batch-job)); a
 `submit` that creates a job from inside one, array elements and GPU jobs are
 tested offline against Marlowe-shaped records only.
+
+## `exec`
+
+`exec` runs one command on the site's control host, or on this machine when
+`shk` runs on the cluster, and is the one `shk` command that runs a command
+the caller chooses. It is also the one command outside the JSON replies and
+the exit-code table: stdin is forwarded, stdout and stderr stream through
+unchanged, and the exit status is the command's.
+
+```sh
+shk exec <<'EOF'
+sh_part
+tail -n 80 "$SCRATCH/demo/runs/NAME/slurm-123.out"
+EOF
+shk exec -- cat /etc/agents/AGENTS.md /etc/agents/slurm.md
+shk exec --timeout 15m -- srun --partition=dev --time=10 --cpus-per-task=2 --mem=4G bash -l -s < check.sh
+shk exec -- ssh -oBatchMode=yes -oConnectTimeout=20 NODE bash -s < look.sh
+shk --site marlowe exec <<'EOF'
+squeue --me
+EOF
+```
+
+### Forms
+
+- Script form, without CMD: the command is `bash -l -s`, a login bash that
+  reads its script from stdin, so the login environment of the cluster is
+  there (on Sherlock `module`, `ml`, `sh_part`, `$SCRATCH` and
+  `$GROUP_HOME`). A bare `--` without CMD is the script form too. When stdin
+  is a terminal, the script form is a usage error (exit 2) before anything
+  runs, since a login bash would wait for input.
+- Argv form, `-- CMD [ARG ...]`: exactly that argv. It travels as one remote
+  command that the remote shell splits back into the same words, as every
+  `shk` call is sent, so nothing is expanded on the cluster: an argument
+  such as `$HOME`, `*` or `a;b` arrives literally. stdin is forwarded in this
+  form too, as in `shk exec -- bash -s < script.sh`.
+- The caller's own shell expands the words before `shk` sees them: in
+  `shk exec -- ls $SCRATCH` typed on a workstation, `$SCRATCH` is the
+  workstation's, usually empty. Cluster variables, and pipes and
+  redirections on the cluster, belong in the script form, with a quoted
+  heredoc delimiter (`<<'EOF'`) so that the local shell leaves the script
+  alone.
+
+### Timeout
+
+- `--timeout DUR` defaults to 120 seconds. DUR takes the forms of
+  `wait --timeout`, `2h`, `90m` or `H:MM:SS`, and seconds such as `30s`; it
+  is at least 1 second, with no upper bound. Another value is a usage error
+  (exit 2).
+- The cluster side bounds itself: the command runs as GNU
+  `timeout --kill-after=10s SECONDS CMD ...`, which signals the command's
+  process group with TERM when the time is up and with KILL 10 seconds
+  later, so the command ends on the cluster also when the connection is gone.
+  The exit status is then 124, or 137 after the KILL.
+- A local backstop: when the local child (ssh, or with the local executor
+  the command itself) still runs SECONDS plus 10, plus `connect_timeout`
+  with ssh, plus 5 seconds after it started, `shk` kills the child's whole
+  process group, writes a `shk: timeout: ...` line on stderr and exits 124.
+  With ssh the line says that the remote side may still be running, and a
+  hint line follows. An interrupt (Ctrl-C) kills that process group too.
+- An outer timeout that kills `shk` itself does not reach that process
+  group: the local child runs on until the remote bound ends the command.
+  Raise `--timeout` instead of wrapping `shk exec` in a shorter timeout.
+
+### Exit statuses and streams
+
+| Status | Meaning |
+|---|---|
+| the command's | the command ran and exited; with the local executor, a command killed by signal N gives 128 + N |
+| 124 | the timeout fired: the remote `timeout` or the local backstop |
+| 137 | the remote `timeout` sent KILL 10 seconds after TERM |
+| 255 | `shk` failed before or during the dial, or ssh failed (OpenSSH's own exit 255) |
+| 2 | usage error, the script form with stdin on a terminal included |
+
+- A command that itself exits 2, 124, 137 or 255 looks the same as these
+  cases, as with ssh; a usage error prints `usage:` on stderr.
+- stdin, stdout and stderr are those of `shk`, inherited: `exec` captures,
+  parses and filters nothing and adds nothing to stdout, so the command's
+  output arrives as it is written. Sherlock prints its banner line
+  (`Automated tools: read and follow /etc/agents/AGENTS.md ...`) on stderr,
+  and it reaches stderr unchanged.
+- A failure of `shk` itself prints nothing on stdout and, on stderr, a line
+  `shk: TOKEN: MESSAGE` and, when there is a hint, a line `shk: hint: HINT`.
+  The tokens are those of the JSON errors: `auth_required` (no master; the
+  hint is the login command for the user), `unavailable` (an unusable master
+  or ssh client configuration, or a local command that cannot start),
+  `config_invalid`, `site_mismatch`, `site_required` and `executor_invalid`.
+  None of them dials.
+
+### `exec` sites and executors
+
+- With the ssh executor (on a workstation) `exec` first asks the local
+  control socket (`ssh -O check`) and then dials the control host with the
+  options of every `shk` call (`-oBatchMode=yes`, `-oProxyCommand=false`,
+  `connect_timeout` and the rest), so it never starts a login. It never uses
+  the data host; on Marlowe the one alias `marlowe-plain` is both.
+- With the local executor (a login node or a job, detected as for every
+  command, or `--executor local`) the same argv, with the same timeout, runs
+  on this machine.
+- `exec` runs on a site other than Sherlock only when `--site` names it. A
+  found configuration of another site, such as a Marlowe project, without
+  `--site` is exit 255 `site_required`, with the hint
+  `shk --site marlowe exec ...`, before any dial: `exec` prints no reply
+  whose `site` key would show where the command ran. A `--site` that differs
+  from the configuration found is `site_mismatch`, as for every command.
+  Without a configuration `--site` alone decides, and without either the
+  site is Sherlock.
+- On Marlowe the command runs behind the site's Slurm client environment, in
+  both forms and with both executors: `sh -c` with
+  `data/remote/site-env.sh` appends `/cm/shared/apps/slurm/current/bin` to
+  `PATH` and sets `SLURM_CONF`, then runs the bounded command, as every
+  `shk` program on Marlowe does. Whether the login bash of the script form
+  keeps that `PATH` on Marlowe is not observed.
+- Billing: on Marlowe `exec` can run `srun`, `salloc` or `sbatch`, which
+  start billed jobs, and it has no mechanical guard against them. The
+  Marlowe rules keep job submission, updates and cancellation to `shk`, and
+  `srun` and `salloc` to the user's authorization.
+
+`exec` has no content policy (what to run is the rules' concern), no JSON,
+no retries and no pty (`ssh -T`), and it writes no state or file, locally or
+remotely.
 
 ## `push`
 
