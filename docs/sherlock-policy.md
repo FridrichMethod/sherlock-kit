@@ -188,9 +188,9 @@ How the rules files carry particular site rules:
   the job's memory limit, "which will trigger its termination".
   [Observed](validation/observed-slurm.md#a-node-with-a-running-job): a login
   node reaches the node without a prompt, and the session runs in the job's
-  cgroups and ends with the job. The skill's section "Inspecting a running
-  job" holds the command for both callers, what the session's shell provides
-  and what is not observed.
+  cgroups and ends with the job; what is not observed is listed there too.
+  The skill's section "Inspecting a running job" holds the command for both
+  callers and what the session's shell provides.
 - The site's numbered ownership rule permits stopping only one's own processes
   and uses scheduler cancellation for jobs; it imposes no per-job user consent.
   Routine exact cancellation inside an authorized task therefore retains the
@@ -300,7 +300,8 @@ stated elsewhere:
   GPU features only, which the skill and the campaign guide give;
 - the `submit --preflight` estimate and the `resources --summary` output
   fields, and in the cluster file the compatible partition list of `submit`
-  and that a set follows every member's rules, which the skill describes;
+  and that a set follows every member's rules, which the skill describes and
+  the [command reference](cli.md) gives in full;
 - in the partition block of both files, a statement of the department terms
   for `stat` and `hns`: their courtesy text is "Same terms as `bioe`.", they
   share one line (neighbors in `partitions.json` with the same flags and text

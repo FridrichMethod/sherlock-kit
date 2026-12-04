@@ -346,7 +346,9 @@ documentation refuses the connection with
 node that runs more than two jobs of the user, or two tasks of one array; a
 batch job instead of an
 `srun` allocation; a multi-node job; GPUs in a session, since this repository
-never submits GPU work while it is developed or tested; a session that
+never submits GPU work while it is developed or tested (the session runs in
+the job's `devices` cgroup, so `nvidia-smi` there is expected to list only the
+job's GPUs, an inference); a session that
 exceeds the job's memory; `ssh` from one compute node to another; and
 `srun --jobid` as another way into a running job.
 
