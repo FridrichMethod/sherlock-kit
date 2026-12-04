@@ -38,7 +38,6 @@ from sherlock_kit import (
     sites,
     slurm,
     transfer,
-    usage,
     version_line,
     wait,
 )
@@ -50,7 +49,6 @@ MODULES: tuple[ModuleType, ...] = (
     doctor,
     slurm,
     wait,
-    usage,
     remote_exec,
     transfer,
     install,

@@ -199,7 +199,7 @@ waiting and preemption sentences. Its statements come from:
 | CPU-only work beyond a login node runs in CPU-only `preempt` jobs through `submit`, with no separate yes while each, an array element counted as one, requests at most 32 CPU-hours (CPUs x walltime) and the Marlowe task's requested CPU-hours, all its jobs and every attempt counted, stay at most 200; larger CPU work and any GPU need a yes to a stated bound, each GPU round its own | owner, toolkit | owner decision 2 below; that the allowance covers jobs through `submit` only is the toolkit's, as in the rules row on CPU-only work |
 | A GPU smoke test is one short authorized `preempt` job through shk, with every pending check bundled into its script | toolkit, owner | a login node has no GPU, so a GPU check needs a job; every job is billed (Apply for Access), so one job carries all checks; the authorization is owner decision 2 below |
 | The bound in the rules' form; each round needs its own yes, and no bound stands for later rounds | owner | owner decision 2 below: the yes covers exactly the stated bound; the owner confirmed on 2026-11-25 that this holds for every smoke-test round |
-| At the packaged rates such a job costs a few cents per attempt; `usage` prices what ran | toolkit | the packaged rates ([left out of the rules files](#left-out-of-the-rules-files)): 1 GPU and 8 CPUs for 10 minutes come to about 0.048 USD at 0.25 USD per GPU-hour and 0.005 USD per CPU-hour; the skill names no fixed price, since rates change |
+| At the site's recharge rates such a job costs a few cents per attempt | toolkit | the recharge rates ([left out of the rules files](#left-out-of-the-rules-files)): 1 GPU and 8 CPUs for 10 minutes come to about 0.048 USD at 0.25 USD per GPU-hour and 0.005 USD per CPU-hour; the skill names no fixed price, since rates change |
 | Small GPU requests usually started within hours, shorter limits tended to start sooner, and a job was not preemptible in its first 5 minutes; dated, not guaranteed | observed | [queue waits](validation/observed-marlowe.md#queue-waits); [preemption and requeue](validation/observed-marlowe.md#preemption-and-requeue) (`PreemptEligibleTime` 5 minutes after the start) |
 | A preempted test restarts from the top as another billed attempt | site, toolkit | SLURM on Marlowe; the row "Treat every attempt as billed" above |
 | No interactive allocation is offered | toolkit | `srun` and `salloc` allocations are billed jobs that need the user's authorization (the Jobs row above); the site shows interactive `srun --pty` and `salloc` on `preempt` (SLURM on Marlowe) and for debugging recommends "an interactive Slurm job on a compute node, or submit batch jobs instead" (FAQ); an agent holds no terminal over the master, so the skill takes the batch path |
@@ -220,22 +220,17 @@ By design, the rules files leave out these site statements:
   test before submit and `shk resources` cover the agent's needs;
 - the recharge rates and the free introductory GPU-hours for new PIs: the
   rules say only that usage is charged. Rates change, with at least one
-  month's notice before an increase, so `shk --site marlowe usage` prices
-  usage from a packaged table instead, `src/sherlock_kit/data/rates-marlowe.json`:
-  the Basic Access rates (base project account, QOS normal, partition
-  `preempt`) under "Recharge rates" on the Apply for Access page,
-  <https://marlowe-research.stanford.edu/access/>, read 2026-11-23. They are
-  0.20 USD per GPU-hour and 0.005 USD per CPU-hour from 2026-01-01 to
-  2026-09-01, and 0.25 USD and 0.005 USD from 2026-09-01 to 2027-09-01
-  (site-local dates, end exclusive). The page lists no earlier period, so
-  older usage is shown unpriced, and so is usage after 2027-09-01 until a
-  release extends the table; usage from one month after the read date
-  (2026-12-23) is priced, but flagged provisional, since the site may have
-  announced a new rate by then. `shk usage` does not apply the free hours:
-  they are a separate `marlowe-<project>-free` account with QOS `medium`
-  (partition `batch`) and a Slurm cap of 5,000 GPU-hours
-  ([observed](validation/observed-marlowe.md#usage-accounting)), not the
-  base account. It does not run the site's chargeback script either, whose
+  month's notice before an increase. The Basic Access rates (base project
+  account, QOS normal, partition `preempt`) under "Recharge rates" on the
+  Apply for Access page, <https://marlowe-research.stanford.edu/access/>,
+  read 2026-11-23, are 0.20 USD per GPU-hour and 0.005 USD per CPU-hour from
+  2026-01-01 to 2026-09-01, and 0.25 USD and 0.005 USD from 2026-09-01 to
+  2027-09-01 (site-local dates, end exclusive); the cost figures in this guide
+  use those from 2026-09-01. The free hours are a separate
+  `marlowe-<project>-free` account with QOS `medium` (partition `batch`) and
+  a Slurm cap of 5,000 GPU-hours
+  ([observed](validation/observed-marlowe.md#charging)), not the base
+  account. Neither the rules nor `shk` use the site's chargeback script, whose
   prices differ from the published ones and which writes cluster management
   state ([charging](validation/observed-marlowe.md#charging));
 - suffixed accounts (`-pmNN`, `-plNN`, `-free`), the `batch` and `hero`
@@ -326,9 +321,10 @@ Decisions of the toolkit's owner, labeled `Owner:` or "(owner)" in the rules:
    decided 2026-12-04, the first on the toolkit's recommendation, since the
    task limit already bounds the total). Larger CPU
    work, and any GPU work, needs a yes to a stated bound, each GPU round its
-   own. The reason is cost: at the packaged rates a CPU-hour costs 0.005 USD
-   against 0.25 USD per GPU-hour, so 32 CPU-hours come to about 0.16 USD per
-   attempt and 200 to about 1 USD.
+   own. The reason is cost: at the recharge rates
+   ([left out of the rules files](#left-out-of-the-rules-files)) a CPU-hour
+   costs 0.005 USD against 0.25 USD per GPU-hour, so 32 CPU-hours come to
+   about 0.16 USD per attempt and 200 to about 1 USD.
 3. Requeue is the default on `preempt`.
 4. Agent sessions on Marlowe login nodes are allowed, and environments may be
    built there. A workstation session (decision 1) may also run light checks

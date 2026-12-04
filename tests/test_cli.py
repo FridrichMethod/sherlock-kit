@@ -223,10 +223,18 @@ class FrameTests(TempCase):
                 "status",
                 "submit",
                 "update",
-                "usage",
                 "wait",
             ],
         )
+
+    def test_removed_commands_and_options_are_usage_errors(self):
+        for argv in (["--site", "marlowe", "usage", "--start", "2026-11-01"],):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                    cli.main(argv)
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("usage: shk", err.getvalue())
 
     def test_repeatable_flags_say_so_in_help(self):
         for name in ("allocation", "resources"):
