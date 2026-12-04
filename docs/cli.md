@@ -1891,11 +1891,15 @@ EOF
   `wait --timeout`, `2h`, `90m` or `H:MM:SS`, and seconds such as `30s`; it
   is at least 1 second, with no upper bound. Another value is a usage error
   (exit 2).
-- The cluster side bounds itself: the command runs as GNU
-  `timeout --kill-after=10s SECONDS CMD ...`, which signals the command's
-  process group with TERM when the time is up and with KILL 10 seconds
-  later, so the command ends on the cluster also when the connection is gone.
-  The exit status is then 124, or 137 after the KILL.
+- The cluster side bounds itself: the command runs as
+  `sh -c 'timeout "$@"; exit' shk-exec --kill-after=10s SECONDS CMD ...`.
+  GNU `timeout` signals the command's process group with TERM when the time
+  is up and with KILL 10 seconds later, so the command ends on the cluster
+  also when the connection is gone. The exit status is then 124, or 137
+  after the KILL: the `sh` that waits for `timeout` is outside that process
+  group, so it outlives the KILL, writes a line such as `Killed` on stderr
+  and exits 137, which ssh passes on. Without it `timeout` would die of the
+  KILL itself, and ssh turns a remote death by signal into its own 255.
 - A local backstop: when the local child (ssh, or with the local executor
   the command itself) still runs SECONDS plus 10, plus `connect_timeout`
   with ssh, plus 5 seconds after it started, `shk` kills the child's whole
@@ -1910,7 +1914,7 @@ EOF
 
 | Status | Meaning |
 |---|---|
-| the command's | the command ran and exited; with the local executor, a command killed by signal N gives 128 + N |
+| the command's | the command ran and exited; a command killed by signal N gives 128 + N |
 | 124 | the timeout fired: the remote `timeout` or the local backstop |
 | 137 | the remote `timeout` sent KILL 10 seconds after TERM |
 | 255 | `shk` failed before or during the dial, or ssh failed (OpenSSH's own exit 255) |

@@ -20,11 +20,13 @@ exit status is the command's.
   executors, ["sh", "-c", <site-env.sh> + 'exec "$@"', "shk-exec", BIN, CONF, *argv], so the
   Slurm clients and SLURM_CONF are there in both forms.
 - --timeout DUR (30s, 90m, 2h or H:MM:SS; at least 1 s, no upper bound; default 120 s) wraps the
-  command in GNU `timeout --kill-after=10s SECONDS`, which ends it on the remote side: exit 124,
-  or 137 after the kill. The local backstop: a child still alive SECONDS + KILL_AFTER +
-  connect_timeout (ssh only) + MARGIN seconds after its start has its whole process group killed,
-  and exec writes `shk: timeout: ...` (the remote side may still be running) and exits 124. An
-  interrupt kills that group too.
+  command in GNU `timeout --kill-after=10s SECONDS` under a waiting sh, ["sh", "-c",
+  'timeout "$@"; exit', "shk-exec", "--kill-after=10s", "SECONDSs", *argv], which ends it
+  on the remote side: exit 124, or 137 after the kill, which the waiting sh survives and
+  reports as an exit status that ssh passes on. The local backstop: a child still alive
+  SECONDS + KILL_AFTER + connect_timeout (ssh only) + MARGIN seconds after its start has its
+  whole process group killed, and exec writes `shk: timeout: ...` (the remote side may still be
+  running) and exits 124. An interrupt kills that group too.
 - Every failure of shk itself before or during the dial (auth_required, unavailable,
   config_invalid, site_mismatch, site_required, executor_invalid, ...) is exit 255, like ssh's own
   failures: stdout stays empty and stderr gets `shk: TOKEN: MESSAGE` and, when there is one,
@@ -99,8 +101,15 @@ def timeout_seconds(text: str) -> int:
 
 
 def remote_argv(site: sites.Site, argv: Sequence[str], seconds: int) -> list[str]:
-    """The argv bounded by GNU timeout, behind the site's Slurm client environment if it has one."""
-    bounded = ["timeout", f"--kill-after={KILL_AFTER}s", f"{seconds}s", *argv]
+    """The argv bounded by GNU timeout under a waiting sh, behind the site's Slurm environment.
+
+    timeout's KILL goes to its own process group, timeout included; the sh outside that group
+    reports 137 as an exit status, where a shell that exec'd timeout would die with it, which
+    sshd sends as exit-signal and OpenSSH turns into 255. `; exit` keeps bash-as-sh from
+    exec'ing timeout.
+    """
+    wait = 'timeout "$@"; exit'
+    bounded = ["sh", "-c", wait, "shk-exec", f"--kill-after={KILL_AFTER}s", f"{seconds}s", *argv]
     if site.slurm is None:
         return bounded
     prelude = executors.program_text("site-env") + 'exec "$@"\n'

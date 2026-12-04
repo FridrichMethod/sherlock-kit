@@ -48,7 +48,7 @@ ARGS = [
     "--flag",
     "-",
 ]
-WRAPPER = ["timeout", "--kill-after=10s", "120s"]
+WRAPPER = ["sh", "-c", 'timeout "$@"; exit', "shk-exec", "--kill-after=10s", "120s"]
 PREFIX = [option.format(1) for option in executor.DIAL]  # connect_timeout = 1
 CHECK = ["-O", "check", "-oBatchMode=yes"]
 SLURM = sites.MARLOWE.slurm
@@ -242,7 +242,7 @@ class TimeoutTests(ExecCase):
             with self.subTest(value=value):
                 done = self.ssh("--timeout", value, "--", "true", FAKE_SSH_MODE="echo")
                 self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(json.loads(done.stdout), [*WRAPPER[:2], seconds, "true"])
+                self.assertEqual(json.loads(done.stdout), [*WRAPPER[:-1], seconds, "true"])
 
     def test_a_bad_timeout_is_a_usage_error(self):
         for value in ("0s", "30", "1m30s", "5x", "", "0:00:00", "-1s", "1.5s", "2d"):
@@ -258,7 +258,7 @@ class TimeoutTests(ExecCase):
         done = self.ssh("--timeout", "1s", "--", "sleep", "30")
         self.assertEqual((done.returncode, done.stdout), (124, ""), done.stderr)
         self.assertLess(time.monotonic() - started, 20)
-        self.assertEqual(self.remote(self.dials()[0]), [*WRAPPER[:2], "1s", "sleep", "30"])
+        self.assertEqual(self.remote(self.dials()[0]), [*WRAPPER[:-1], "1s", "sleep", "30"])
 
     def test_a_command_that_ignores_term_is_killed_with_137(self):
         stubborn = 'trap "" TERM; sleep 30'

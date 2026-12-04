@@ -11,9 +11,12 @@ argument is the host and the rest, joined by spaces as real ssh does, is the
 remote command. $FAKE_SSH_MODE selects the dial behaviour:
 
 - ``exec`` (default): print the Sherlock login banner on stderr (unless
-  $FAKE_SSH_BANNER is ``none``, a host without it), then exec
-  ``sh -c <remote command>`` with stdin passed through, so the real remote sh
-  programs (and ``rsync --server``) run end to end on this machine.
+  $FAKE_SSH_BANNER is ``none``, a host without it), then run
+  ``bash -c <remote command>`` as a child with the streams inherited, as sshd
+  runs a Sherlock login shell (bash execs a lone simple command), so the real
+  remote sh programs (and ``rsync --server``) run end to end on this machine.
+  Its exit status is the child's, or 255 when the child dies of a signal: sshd
+  reports that as exit-signal, which the OpenSSH client drops.
 - ``echo``: print the remote command split back into argv, as JSON.
 - ``auth``: exit 255 with an authentication failure on stderr.
 - ``disconnect``: exit 255 with a non-authentication transport failure.
@@ -23,6 +26,7 @@ remote command. $FAKE_SSH_MODE selects the dial behaviour:
 import json
 import os
 import shlex
+import subprocess
 import sys
 import time
 
@@ -85,7 +89,8 @@ def dial(args):
     if mode == "echo":
         print(json.dumps(shlex.split(remote)))
         return 0
-    os.execvp("sh", ["sh", "-c", remote])
+    code = subprocess.run(["bash", "-c", remote], check=False).returncode
+    return 255 if code < 0 else code
 
 
 def main():
