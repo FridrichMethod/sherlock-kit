@@ -298,9 +298,10 @@ class SubmitFlows(Flow):
         staged_script = rf"/\.shk/{name}\.20261010T120000Z-[0-9a-f]{{4}}\.sh\Z"
         self.assertRegex(sbatch["argv"][-1], staged_script)
         conf = {"SLURM_CONF": "/etc/slurm/slurm.conf"}
-        sacct_env = {**conf, "SLURM_TIME_FORMAT": "standard"}
+        squeue_env = {**conf, "SLURM_BITSTR_LEN": "0"}
+        sacct_env = {**squeue_env, "SLURM_TIME_FORMAT": "standard"}
         seen = [call["env"] for call in self.slurm.calls()]  # squeue, sacct, squeue, sbatch
-        self.assertEqual(seen, [conf, sacct_env, conf, conf])
+        self.assertEqual(seen, [squeue_env, sacct_env, squeue_env, conf])
         self.assertEqual(self.slurm.state()["jobs"][0]["script"], SCRIPT)
         refusal = {
             "schema_version": 1,
@@ -594,6 +595,19 @@ class StatusCancelOccupancyFlows(Flow):
         refused = self.shk("status", "--name", out["name"], "--since", "0")[1]
         self.assertEqual(refused["error"], "spec_invalid")
 
+    def test_a_fragmented_pending_set_reads_whole_in_status_and_cancel(self):
+        job = int(self.submit("--array", "40%2")[1]["job_id"])
+        self.slurm.set(job, *("COMPLETED" if index % 3 == 0 else None for index in range(40)))
+        waiting = ",".join(f"{index}-{index + 1}" for index in range(1, 39, 3))
+        self.assertGreater(len(f"{job}_[{waiting}%2]"), 31)  # squeue's %i cut without the knob
+        current = self.entry()["current"]
+        tasks = [current["tasks"][key] for key in ("completed", "pending", "missing")]
+        self.assertEqual((tasks, current["anomalies"]), ([14, 26, 0], []))
+        for call in self.slurm.calls("squeue") + self.slurm.calls("sacct"):
+            self.assertEqual(call["env"].get("SLURM_BITSTR_LEN"), "0")
+        cancelled = self.shk("cancel", "--task", "train-a")[1]
+        self.assertEqual(cancelled["jobs"], [f"{job}_[{waiting}%2]"])
+
     def test_status_pairs_each_campaign_with_its_task(self):
         first = self.submit("--campaign", "x", task="a")[1]
         second = self.submit("--campaign", "y", task="b")[1]
@@ -829,7 +843,7 @@ class BashAsShFlow(OutcomeCases, Flow):
         code, out = self.submit("--array", "4%2")
         self.assertEqual((code, out["action"]), (0, "submitted"))
         seen = {key for call in self.slurm.calls() for key in call["env"]}
-        self.assertEqual(seen, {"SLURM_TIME_FORMAT"})
+        self.assertEqual(seen, {"SLURM_TIME_FORMAT", "SLURM_BITSTR_LEN"})
         self.assertEqual(self.submit("--array", "4%2")[1]["error"], "live")
         self.slurm.set(int(out["job_id"]), "COMPLETED", "RUNNING")
         tasks = self.entry()["current"]["tasks"]

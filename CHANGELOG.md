@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `shk status`, `shk wait`, `shk submit` and `shk cancel` read the pending
+  tasks of an array whole. Their `squeue` and `sacct` calls now set
+  `SLURM_BITSTR_LEN=0`, as `status --job-id --details` already did. Without
+  it, `squeue` cut the id of a pending `N_[...]` aggregate to 31 bytes, so an
+  array whose pending tasks were no longer one range (for example
+  `55198946_[4,6-8,13,17,22-25,45-`) lost its closing bracket: its name
+  reported the `malformed_rows` anomaly, `status` and `wait` exited 6, the
+  tasks of the cut row were not counted as pending, and `shk cancel` listed the
+  cut id in `jobs`. No command, option, reply key or exit code changed.
+
 ## 0.17.0
 
 Two features are removed, with no replacement inside `shk`: `shk usage` and

@@ -384,6 +384,17 @@ exceeds the job's memory; `ssh` from one compute node to another; and
   Group by the base id before `_`, never by `JobIDRaw`.
 - A held pending array is one `sacct` aggregate row `48350374_[0-1]`, while
   `squeue` lists its tasks `48350374_0` and `48350374_1`.
+- `squeue -o %i` cuts an aggregate's whole id to 31 bytes when
+  `SLURM_BITSTR_LEN` is unset. A large `owners` array whose pending tasks were
+  no longer one range printed `55198946_[4,6-8,13,17,22-25,45-`, without the
+  closing bracket, and `shk status` and `shk wait` then reported
+  `malformed_rows` for its name. In the Slurm 25.11 source, `squeue` formats
+  the id into a 32-byte buffer unless `SLURM_BITSTR_LEN` is set, and the client
+  library cuts the task expression to 64 bytes ending in `...` unless the
+  variable is 0; `sacct` applies the same 64-byte cut. Every `squeue` and
+  `sacct` call of the remote programs that prints job ids sets
+  `SLURM_BITSTR_LEN=0`, which prints the whole expression (Slurm source, not
+  observed live).
 - A cancelled array that never split is one `squeue` row without a task suffix
   (`48350374`), and `scontrol` shows `ArrayJobId=48350374 ArrayTaskId=4294967294`.
 - Array task CPU cost summed per task: 738 + 738 + 728 + 728 = 2,932

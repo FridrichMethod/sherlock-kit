@@ -42,11 +42,13 @@ while [ $# -ge 2 ]; do
     [ "$2" = - ] || specs "$1" "$2"
     shift 2
 done
-out=$(squeue -h -t all -u "$u" ${names:+"--name=$names"} -o "%i|%T|%P|%j")
+# SLURM_BITSTR_LEN=0: otherwise Slurm cuts a pending N_[...] task expression at 64 bytes and
+# squeue its whole %i at 31, so a fragmented pending set loses its closing bracket.
+out=$(env SLURM_BITSTR_LEN=0 squeue -h -t all -u "$u" ${names:+"--name=$names"} -o "%i|%T|%P|%j")
 rc=$?
 [ -z "$out" ] || printf "%s\n" "$out" | sed "s/^/SHK_Q|/"
 printf "SHK_RC squeue %s\n" "$rc"
-out=$(env TZ=UTC LC_ALL=C SLURM_TIME_FORMAT=standard sacct -n -P --local --allocations --duplicates -u "$u" \
+out=$(env TZ=UTC LC_ALL=C SLURM_TIME_FORMAT=standard SLURM_BITSTR_LEN=0 sacct -n -P --local --allocations --duplicates -u "$u" \
     ${names:+"--name=$names"} -S "now-${since}days" -E now \
     --format=JobID,State,Partition,ElapsedRaw,AllocCPUS,AllocTRES,Submit,Restarts,ExitCode,JobName%128)
 rc=$?

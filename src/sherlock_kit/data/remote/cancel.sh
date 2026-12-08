@@ -6,7 +6,7 @@ for v in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do
     case $v in SLURM_CONF) ;; SBATCH_* | SQUEUE_* | SACCT_* | SCANCEL_* | SLURM_*) unset "$v" ;; esac
 done
 u=$(id -un)
-live=$(squeue -h -u "$u" --name="$1" -o "%i" </dev/null) || {
+live=$(env SLURM_BITSTR_LEN=0 squeue -h -u "$u" --name="$1" -o "%i" </dev/null) || {
     printf "SHK_REFUSED squeue\n"
     exit 0
 }

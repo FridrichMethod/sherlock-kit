@@ -15,7 +15,9 @@ to leave the array, which keeps N (query.sh does not ask for JobIDRaw, so the qu
 confuse the parser); --duplicates prints one row per restart (Restarts 0, 1, ...); squeue
 -t all forgets a finished job after MinJobAge; sbatch --parsable prints N or N;cluster;
 slurmdbd refuses sacct windows wider than 31 days; an accounting row that never started has
-AllocCPUS 0.
+AllocCPUS 0; without SLURM_BITSTR_LEN in its environment, squeue cuts the %i of an N_[...]
+aggregate to its first 31 bytes, so a fragmented pending set loses its closing bracket
+(55198946_[4,6-8,13,17,22-25,45- on Sherlock).
 
 Partition lists, as the Slurm 25.11 source states them (not observed live): squeue and sacct
 print the list while an attempt is pending and the partition it started in once it started
@@ -57,6 +59,7 @@ LIVE = {"PENDING", "RUNNING", "SUSPENDED", "COMPLETING", "CONFIGURING", "REQUEUE
 VALUE_FLAGS = ("-u", "-t", "-p", "-o", "-O", "-S", "-E")
 MIN_JOB_AGE = 300  # seconds slurmctld keeps a finished job (counted from submission here)
 MAX_WINDOW_DAYS = 31  # Sherlock's slurmdbd: "Too wide of a date range in query" beyond this
+FORMAT_STRING_SIZE = 32  # squeue's %i buffer, NUL included, without SLURM_BITSTR_LEN
 RECORDED_ENV = ("SBATCH_", "SLURM_", "SQUEUE_", "SACCT_", "SCANCEL_")
 TEST_START = "2026-11-23T01:34:08"  # far ahead, as test-only estimates on Marlowe were
 TEST_REFUSAL = "allocation failure: Requested node configuration is not available\n"
@@ -244,7 +247,10 @@ def _queue_entries(job):
     if waiting:
         throttle = job["array"]["throttle"]
         span = _ranges(waiting) + (f"%{throttle}" if throttle else "")
-        entries.append((f"{job['id']}_[{span}]", newest[waiting[0]]))
+        aggregate = f"{job['id']}_[{span}]"
+        if "SLURM_BITSTR_LEN" not in os.environ:
+            aggregate = aggregate[: FORMAT_STRING_SIZE - 1]
+        entries.append((aggregate, newest[waiting[0]]))
     return entries
 
 

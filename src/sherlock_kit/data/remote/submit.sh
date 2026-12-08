@@ -18,7 +18,7 @@ refuse() {
 }
 shift 6 # past "--": the rest is the sbatch command
 u=$(id -un)
-live=$(squeue -h -u "$u" --name="$name" -o "%i" </dev/null) || refuse squeue
+live=$(env SLURM_BITSTR_LEN=0 squeue -h -u "$u" --name="$name" -o "%i" </dev/null) || refuse squeue
 [ -z "$live" ] || {
     printf "SHK_LIVE %s\n" "$(printf "%s" "$live" | tr "\n" " ")"
     exit 0
