@@ -491,7 +491,9 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    and every tool returning 0 (else exit 1 `malformed_read`). Every remote
    program that calls a Slurm client first unsets `SBATCH_*`, `SQUEUE_*`,
    `SACCT_*` and `SLURM_*` (except `SLURM_CONF`); `doctor.sh` and
-   `manifest.sh` call none. A reply of any remote program is a sequence of
+   `manifest.sh` call none. Each `squeue` and `sacct` call that prints job ids
+   then sets `SLURM_BITSTR_LEN=0`, so a pending `N_[...]` aggregate prints whole
+   ([source-confirmed](validation/observed-slurm.md#arrays)). A reply of any remote program is a sequence of
    records separated by LF only: the `SHK_SPEC` payload, the one file content
    embedded inside a single record, has its LF bytes flattened to spaces on the
    remote side, and every local parser splits a reply on LF alone, never with
