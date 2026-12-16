@@ -1,6 +1,6 @@
 include README.md LICENSE CHANGELOG.md
 include CONTRIBUTING.md AGENTS.md
-include bin/shk
+include bin/shk install.sh
 recursive-include docs *.md
 recursive-include src/sherlock_kit/data *
 recursive-include tests *

@@ -55,4 +55,10 @@ def provenance(direct_url: dict[str, Any], source: Path | None) -> str:
 
 def version_line() -> str:
     """The `shk --version` line."""
-    return f"sherlock-kit {__version__} ({provenance(_direct_url(), _source_tree())})"
+    commit = Path(__file__).with_name("COMMIT")  # install.sh exports a stdlib-only snapshot
+    origin = (
+        f"git {commit.read_text(encoding='ascii').strip()}"
+        if commit.is_file()
+        else provenance(_direct_url(), _source_tree())
+    )
+    return f"sherlock-kit {__version__} ({origin})"

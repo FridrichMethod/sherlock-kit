@@ -49,11 +49,11 @@ repos:
     hooks:
       - id: shellcheck
         args: [--shell=sh]
-        files: ^src/sherlock_kit/data/remote/.*\.sh$
+        files: ^(install|src/sherlock_kit/data/remote/.*)\.sh$
 
   - repo: https://github.com/scop/pre-commit-shfmt
     rev: v3.12.0-2
     hooks:
       - id: shfmt
         args: [-w, -i, "4", -ln, posix]
-        files: ^src/sherlock_kit/data/remote/.*\.sh$
+        files: ^(install|src/sherlock_kit/data/remote/.*)\.sh$

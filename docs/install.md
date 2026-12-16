@@ -1,171 +1,147 @@
 # Installation and connection
 
-`shk` is installed into each project's own environment, from the newest commit
-of `main`, and reaches Sherlock through OpenSSH control masters that the user
-opens. This guide covers a project's dependency and configuration, upgrades,
-the install forms, environments on Sherlock and inside jobs, and the SSH setup;
-[Marlowe](#marlowe) covers the second packaged site. The
-[command reference](cli.md) describes what each command does once it runs.
+A workstation or cluster user can share one installation across projects.
+Each project keeps its own configuration. Projects that need a separate
+install can still use pip or uv. [Marlowe](#marlowe) covers the second site.
+
+## User installation
+
+Use a persistent Python 3.11 or newer and Git on a POSIX host. On each host,
+run a reviewed copy of [install.sh](../install.sh) with `sh install.sh`.
+The installer stands alone. It always fetches the latest `main` from GitHub,
+including untagged commits. It needs no checkout, build environment, package
+manager, SSH credentials or cluster login. Users of the
+[dotfiles](https://github.com/FridrichMethod/dotfiles) payload can use
+`dotfiles payloads sync shk` for the same install and subsequent updates.
+
+- Put `~/.local/bin` on PATH. Check `command -v shk` and `shk --version`.
+  A project environment with its own `shk` first on PATH takes precedence.
+  Use `"$HOME/.local/bin/shk"` to select the user install explicitly.
+- Both `~/.codex/skills/` and `~/.claude/skills/` receive the
+  `sherlock-kit` and `sherlock-kit-marlowe` skill directories. Read
+  `shk rules workstation` or `shk rules cluster` with the selected executable.
+  For Marlowe add `--site marlowe` before `rules`. No global rules files,
+  project files or shell profiles are written.
+- The `sherlock-kit` directory under `~/.local/share` keeps snapshots in
+  `versions/`, named by Git commit and a digest of the absolute interpreter
+  path. After validation the installer replaces its `current` symlink to
+  switch the CLI and all four skill links together.
+  The launcher uses the absolute Python interpreter selected at installation,
+  independent of the calling project's packages. Choose an interpreter
+  accessible on compute nodes and keep it available while jobs use it.
+- A concurrent installer exits 75. Foreign destinations and local changes
+  to a snapshot selected for reuse stop installation with exit 3. Inspect
+  the reported path and keep or relocate your own files before retrying.
+  A failed fetch or validation leaves the previous selection intact.
+- Resolve the CLI on the cluster before preparing a job. Preserve snapshots
+  and their interpreters until every job or controller using them has
+  finished and cannot restart. See [inside jobs](#inside-jobs-and-controllers).
 
 ## Dependency and configuration
 
-A project that uses `shk` tracks two separate things: the dependency installs
-`shk`, and the configuration (`[tool.sherlock-kit]`, see
-[Configuration](cli.md#configuration)) tells that `shk` which project it
-serves. Neither replaces the other, and neither holds secrets.
+Describe each project in `[tool.sherlock-kit]` in `pyproject.toml`, or with
+top-level keys in `sherlock-kit.toml`. In one directory the table wins.
+The nearest configuration above or at the working directory applies.
+Use `--project-dir DIR` to read exactly that directory, for example for the
+[Marlowe configuration](#a-project-on-both-clusters). See
+[Configuration](cli.md#configuration). Never put secrets there.
 
-- **Depend** on the repository, with no tag, branch or commit, in the project's
-  own `pyproject.toml`:
+A pull validator runs from the configuration directory. If it needs project
+packages, select the project's Python explicitly, for example
+`bundle = [".venv/bin/python", "-m", "demo.validate_bundle"]`.
+The user CLI does not activate that environment.
 
-  ```toml
-  [project]
-  dependencies = [
-      "sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit",
-  ]
-  ```
-
-  pip and uv both read this line and install the newest commit of `main` into
-  the project's environment, a venv and a Conda environment alike (in a Conda
-  `environment.yml` the line goes under `pip:`). A uv project may instead list
-  plain `sherlock-kit` with the `[tool.uv.sources]` entry under
-  [Install forms](#install-forms); a project that hatchling builds also sets
-  `allow-direct-references = true` in `[tool.hatch.metadata]`. `shk` uses only
-  the standard library, so it rarely conflicts with the project's other
-  dependencies.
-
-- **A separate environment** is for a project environment that cannot take
-  `shk`: Python older than 3.11, or a Conda or GPU stack that should not
-  change. Give `shk` its own small environment, track the same requirement
-  line in a file such as `requirements-shk.txt`, and call that environment's
-  `shk` by absolute path. On Sherlock it lives under `$GROUP_HOME`
-  ([Environments on Sherlock](#environments-on-sherlock)).
-
-- **Configure** in the project's `pyproject.toml` when it has one, else in a
-  `sherlock-kit.toml` at the repository root; in one directory the
-  `pyproject.toml` table wins. A Marlowe configuration lives in its own
-  directory ([A project on both clusters](#a-project-on-both-clusters)).
-
-- **Agent copies**: run the project environment's `shk install-skill --project .`,
-  with the `--rules` option the project uses; adding `--check` compares the
-  copies without writing and exits 1 when one is missing or stale.
-
-- **Project guide**: the project's own agent guide, such as its `AGENTS.md`,
-  points at the delivered rules and skills (each skill's section "Short work"
-  in particular) and adds only what is the project's own: its
-  environment path, its check script, which tests need the cluster. It does
-  not restate where a check, a build or a test runs; the rules and that
-  section decide it, and they change with the installed `shk`.
-
-- **Name no version.** `shk` changes often, and an upgrade should edit no file
-  of the project by hand: the commit in a lock file is the only place that
-  names one. Do not put a version in the project's dependency line, code,
-  tests, job scripts or guides; do not compare `shk --version` with a fixed
-  string; and do not add a binding of the project's own, such as a wheel it
-  builds or hashes of the launcher and the package. Code that reads replies
-  relies on `schema_version` and on the keys the [command reference](cli.md)
-  documents, not on a version number, so it needs no change when the version
-  does. Provenance needs no pin: `shk --version` prints the installed commit,
-  and the spec that `submit` stores for each job records that line.
-
-## Upgrades
-
-One command takes the newest commit of `main`:
-
-| Environment | Command |
-|---|---|
-| uv project | `uv sync --upgrade-package sherlock-kit`, with the project's usual `uv sync` options |
-| pip, in a venv or a Conda environment | `pip install --force-reinstall --no-deps 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'` |
-
-Then check `shk --version` and rerun `install-skill` with the same options, so
-that the copies match. The [changelog](../CHANGELOG.md) says what changed in
-replies and exit codes, under `Unreleased` for commits after the latest
-release.
-
-- uv: `uv.lock` records the commit. A plain `uv lock`, `uv sync` or `uv run`
-  keeps it, so `shk` moves only with the command above or a general
-  `--upgrade`, and every machine that syncs from that lock gets the same commit. `uv pip install` of the line takes
-  the newest commit each time.
-- pip has no lock and decides by the version number alone. While the number on
-  `main` equals the installed one, `pip install`, with `-U` too, keeps the old
-  commit without a message, hence `--force-reinstall`. Once the number differs,
-  any `pip install` that reads the line, such as `pip install -e .` of the
-  project, takes the newest commit.
-- Environments on different machines resolve the line when each one installs:
-  upgrade the one on Sherlock together with the workstation's, and compare the
-  two `shk --version` lines.
-- Do not upgrade an environment that a running job or controller calls; upgrade
-  between campaigns.
-- A project that must hold one version, for example to replay a finished
-  experiment, appends a release tag or a commit (`@vX.Y.Z`) to the line until
-  it no longer needs to.
+The project's agent guide can point to the skills and their "Short work"
+section, then add project-specific checks. If you want project copies,
+run `shk install-skill --project .` with the desired `--rules` option.
+Add `--check` to compare those copies without writing.
 
 ## Install forms
 
-The project environment form installs the newest commit of `main`, which can be
-ahead of the latest release. Older installs should follow their own
-`shk <command> --help`.
-
-`shk --version` prints `sherlock-kit 0.17.0 (FORM)`, where FORM names the install:
+`shk --version` prints `sherlock-kit 0.17.0 (FORM)`. The `submit` spec
+records that line. Consumers should read `schema_version` and the documented
+reply keys. Use the installed command's `--help` to check available options.
 
 | Form | How | FORM |
 |---|---|---|
-| Project environment (recommended) | `pip install 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'`, or the uv source below | `git <commit>` |
-| Submodule | a consumer checks out this repository as a Git submodule and invokes its stdlib-only `bin/shk` entry point | `submodule <path>` |
-| Editable | `pip install -e <path>` into an environment you choose; it follows that tree | `editable <path>` |
+| User | `sh install.sh` | `git <commit>` |
+| Project environment | pip or uv, as below | `git <commit>` |
+| Submodule | Invoke the checked-out submodule's `bin/shk` | `submodule <path>` |
+| Editable | `pip install -e <path>` | `editable <path>` |
 
-A wheel or path install reports `unknown`; a plain checkout run through `bin/shk`
-reports `source <path>` and is for development only. Invoke the project
-environment's executable directly, or activate that environment before using `shk`.
-Installation and updates belong to the project; no global launcher is required.
+A wheel or path install reports `unknown`. A plain checkout run through
+`bin/shk` reports `source <path>` and is for development only.
+
+For a project-local install, use a venv or Conda environment with Python
+3.11 or newer. Run
+`pip install 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'`
+or put the same requirement in the project's dependency list. A uv project
+can instead list plain `sherlock-kit` and add the following table.
 
 ```toml
 [tool.uv.sources]
 sherlock-kit = { git = "https://github.com/FridrichMethod/sherlock-kit" }
 ```
 
+## Upgrades
+
+| Install | Command |
+|---|---|
+| User | Run the current `sh install.sh` again on each host |
+| uv project | `uv sync --upgrade-package sherlock-kit` with the project's usual sync options |
+| pip in a venv or Conda environment | `pip install --force-reinstall --no-deps 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'` |
+
+Check the full `shk --version` line. Two commits may share a version number.
+The [changelog](../CHANGELOG.md) lists changes since the last release under
+`Unreleased`. User skills update with the CLI. Refresh any project copies
+separately with the same `install-skill` options.
+
+A plain `uv sync` keeps the commit in `uv.lock`. pip compares the version
+number alone, so even `-U` may keep an older commit. Keep an existing project
+pin when required. Never change an environment used by a pending, running or
+restartable job or controller.
+
 ## Environments on Sherlock
 
-On Sherlock, create the project's `shk` environment under `$GROUP_HOME` (a
-small personal one may live in `$HOME`), never under scratch, with Python 3.11
-or newer. A login node takes checks that end in seconds and small pure-Python
-installs, such as the environment that holds `shk`: the toolkit reads that as
-job preparation under site rule 1, while the site's Python page recommends a
-compute node for creating environments. Compiling, heavy installs (Conda, CUDA
-or ML stacks) and tests that take longer than seconds run in one `dev` run or
-in a batch job through `shk submit`. A script that builds and checks the
-environment goes on stdin through `shk exec`, over the open master from a
-workstation and locally on a login node; exec's `--timeout` must exceed the
-`srun` time limit plus a start allowance:
+The user installer copies a small standard-library package into the user's
+home using the available interpreter. It does not create an environment.
+For a separate project environment, use `$GROUP_HOME`, never scratch.
+Follow current site instructions. Reserve login nodes for checks and light
+preparation that finish in seconds. Use an allocation for environment
+builds, compilation, heavy installs and sustained work. For a bounded test
+from the workstation, allow for the `srun` time limit and startup delay.
 
 ```sh
 shk exec --timeout 15m -- srun --partition=dev --time=10 --cpus-per-task=2 --mem=4G bash -l -s < check.sh
 ```
 
-The skill's section "Short work" gives the resources, the timeouts and the
-steps after a lost call. A `dev` compute node reached PyPI,
-GitHub and conda-forge
-([observed](validation/observed-slurm.md#the-dev-partition)); fetch sources or
-build artifacts beforehand if compute nodes cannot reach their source. A small
-environment on a login node, for example from a release wheel fetched
-beforehand:
-
-```sh
-python3 -m venv "$GROUP_HOME/demo/.venv-shk"
-"$GROUP_HOME/demo/.venv-shk/bin/python" -m pip install --no-index --no-deps /path/to/sherlock_kit-0.17.0-py3-none-any.whl
-"$GROUP_HOME/demo/.venv-shk/bin/shk" --version
-```
+The skill's "Short work" section covers resource requests, timeouts and lost
+calls. A `dev` compute node reached PyPI, GitHub and conda-forge
+([observed](validation/observed-slurm.md#the-dev-partition)). Stage any
+sources the compute node cannot reach.
 
 ## Inside jobs and controllers
 
-Use the environment's absolute executable path in batch scripts and controllers;
-do not assume the intended environment is active in every job. The project records
-that path. For example, inside the appropriate job:
+Before submission verify the executable on the target cluster. From a
+workstation use the existing control master. Each example prints the absolute
+path to stdout only if it exists, is executable and reports its version.
+The version goes to stderr.
 
 ```sh
-"$GROUP_HOME/demo/.venv-shk/bin/shk" manifest /path/to/run/out
-"$GROUP_HOME/demo/.venv-shk/bin/shk" --executor local --project-dir /path/to/project status --all
-"$GROUP_HOME/demo/.venv-shk/bin/shk" --executor local allocation --pid "$WORKER_PID" --job-id "$SLURM_JOB_ID"
-"$GROUP_HOME/demo/.venv-shk/bin/shk" --executor local requeue --self --expect-name "$SHK_NAME"
+shk exec -- sh -c 'p=$(realpath -e "$HOME/.local/bin/shk") && test -x "$p" && "$p" --version >&2 && printf "%s\n" "$p"'
+shk --site marlowe exec -- sh -c 'p=$(realpath -e "$HOME/.local/bin/shk") && test -x "$p" && "$p" --version >&2 && printf "%s\n" "$p"'
+```
+
+Put the resulting **cluster** path into the job script in place of the
+example below. Reuse that resolved path on every restart. A project install
+can use its absolute path if that environment remains unchanged.
+
+```sh
+shk=/path/to/selected/bin/shk
+"$shk" manifest /path/to/run/out
+"$shk" --executor local --project-dir /path/to/project status --all
+"$shk" --executor local allocation --pid "$WORKER_PID" --job-id "$SLURM_JOB_ID"
+"$shk" --executor local requeue --self --expect-name "$SHK_NAME"
 ```
 
 A local controller uses that same absolute path for its authorized `submit` and
@@ -273,7 +249,7 @@ configuration. From the repository root, where the Sherlock table is the
 nearest, add `--project-dir marlowe`; without it the command is exit 1
 `site_mismatch`. An installed release without site support exits 1
 `config_invalid` on every command that reads the Marlowe file. The Marlowe
-skill and rules install beside the Sherlock ones:
+skill is included in the user install. To add optional project copies, use
 
 ```sh
 shk --site marlowe install-skill --project . --rules workstation
@@ -298,9 +274,10 @@ purged"; keep what must last in `/projects/PROJECT` or on the workstation.
 ### `shk` on a Marlowe login node
 
 People and agent sessions may run `shk` on a Marlowe login node. The system
-`python3` there is 3.10, older than `shk` needs: create an environment with
-Python 3.11 or newer through the `uv` module (`module load uv`) or a
-micromamba or conda environment, and install `shk` into it as in [install forms](#install-forms). A Marlowe login node takes
+`python3` there is 3.10. Use an existing Python 3.11 or newer for the
+[user installation](#user-installation), for instance the interpreter in a
+micromamba login environment. The `uv` module (`module load uv`) and Conda
+also support separate [project installs](#install-forms). A Marlowe login node takes
 short, light commands, compiling and environment builds: the site lists
 compiling among login-node uses, and building environments there is an owner
 choice that both Marlowe rules files carry. A workstation session may run
@@ -323,24 +300,24 @@ calls `shk` as [inside a Marlowe job](#inside-a-marlowe-job) shows.
 
 ### Inside a Marlowe job
 
-A Marlowe job calls `shk` by the absolute path of an environment with Python
-3.11 or newer, since the system `python3` of a compute node is 3.10
-([observed](validation/observed-marlowe.md#inside-a-batch-job)). Keep that
-environment under `/projects/PROJECT`, which is backed up, rather than on
-scratch, which may be purged. Every command that reaches Slurm carries
+Use the [resolved Marlowe executable](#inside-jobs-and-controllers) with
+Python 3.11 or newer. The system Python on a compute node is 3.10
+([observed](validation/observed-marlowe.md#inside-a-batch-job)). Keep large
+project environments under `/projects/PROJECT`, which is backed up. Every
+command that reaches Slurm carries
 `--site marlowe --executor local`: the job's run directory holds no
 configuration, and no environment variable selects a site. With
 `--site marlowe` the executor is local by itself on a compute node; the
 explicit `--executor local` makes a command on the wrong machine fail instead
-of dialing. For example, with the project's environment in
-`/projects/m000000/USER/demo/.venv-shk`:
+of dialing. Replace the placeholder with the selected absolute path.
 
 ```sh
-/projects/m000000/USER/demo/.venv-shk/bin/shk --site marlowe --executor local allocation --pid "$WORKER_PID" --job-id "$SLURM_JOB_ID"
-/projects/m000000/USER/demo/.venv-shk/bin/shk --site marlowe --executor local status --job-id "$SLURM_JOB_ID"
-/projects/m000000/USER/demo/.venv-shk/bin/shk --site marlowe --executor local requeue --self --expect-name "$SHK_NAME"
-/projects/m000000/USER/demo/.venv-shk/bin/shk --site marlowe --executor local --project-dir /projects/m000000/USER/demo/marlowe submit --task stage-2 --script /projects/m000000/USER/demo/stage-2.sh --partition preempt --cpus 8 --mem 64G --gpus 1 --time 2h --after-ok "$SLURM_JOB_ID"
-/projects/m000000/USER/demo/.venv-shk/bin/shk manifest out
+shk=/path/to/selected/bin/shk
+"$shk" --site marlowe --executor local allocation --pid "$WORKER_PID" --job-id "$SLURM_JOB_ID"
+"$shk" --site marlowe --executor local status --job-id "$SLURM_JOB_ID"
+"$shk" --site marlowe --executor local requeue --self --expect-name "$SHK_NAME"
+"$shk" --site marlowe --executor local --project-dir /projects/m000000/USER/demo/marlowe submit --task stage-2 --script /projects/m000000/USER/demo/stage-2.sh --partition preempt --cpus 8 --mem 64G --gpus 1 --time 2h --after-ok "$SLURM_JOB_ID"
+"$shk" --site marlowe manifest out
 ```
 
 - `requeue --self`, `allocation`, `status --job-id`, `status --name` and

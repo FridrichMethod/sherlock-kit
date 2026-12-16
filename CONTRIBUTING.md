@@ -12,7 +12,7 @@ The owner's development checkout lives at `~/data/repos/sherlock-kit`. It is a
 working copy only: apart from its own development environment, never install
 from it, link to it or point a project at it; installs come from `main` on GitHub
 or an editable install of a tree you chose (see
-[docs/install.md](docs/install.md)). Projects install the newest commit of
+[docs/install.md](docs/install.md)). The user installer takes the newest commit of
 `main`, so a commit pushed there is released to them, tagged or not: push only
 commits that passed the checks below, with a changelog entry for what changes
 for callers.
@@ -75,7 +75,7 @@ git diff --check
 
 - pre-commit runs ruff (lint and format), mypy on `src/` and `bin/shk`
   (fully annotated, `[tool.mypy]` in `pyproject.toml`), shellcheck `--shell=sh`
-  and shfmt on the remote programs, mdformat on the documentation (never on
+  and shfmt on the installer and remote programs, mdformat on the documentation (never on
   package data: the rules and the skill are delivered byte for byte) and the
   usual file checks, plus the English documentation hook. Tests are linted,
   not type-checked. The `ruff` and `mypy`

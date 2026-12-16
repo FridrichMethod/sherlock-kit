@@ -43,8 +43,8 @@ default site; `--site marlowe` drives Stanford's Marlowe cluster the same way
   job-shaped slots per partition, GPU model and node class; what Slurm does not
   show stays null, never 0.
 - **Agent-ready.** Operating rules and a skill for Claude Code and Codex ship
-  with the package for each site, so each project gets the rules of the
-  version it has installed.
+  with the package for each site. The user installer keeps both skills in sync
+  with the CLI.
 - **Small and dependency-free.** One standard-library Python package plus fixed
   POSIX `sh` programs that run on the login node.
 
@@ -77,31 +77,21 @@ flowchart LR
 
 ## Install
 
-Add `shk` to the dependencies of the project that uses it (Python 3.11 or
-newer), with no tag, branch or commit:
-
-```toml
-[project]
-dependencies = [
-    "sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit",
-]
-```
-
-or install it into the project's environment (venv or Conda) directly:
+Install once per user on each workstation or cluster with Git and Python
+3.11 or newer. From a reviewed copy of this repository's [install.sh](install.sh),
+run the following to install or update to the newest commit on `main`.
 
 ```sh
-pip install 'sherlock-kit @ git+https://github.com/FridrichMethod/sherlock-kit'
+sh install.sh
+"$HOME/.local/bin/shk" --version
 ```
 
-`shk --version` then prints `sherlock-kit 0.17.0 (git <commit>)`, the newest
-commit of `main`. `[tool.sherlock-kit]` (step 2 below) describes the project.
-Upgrade with `uv sync --upgrade-package sherlock-kit` in a uv project, or with
-`--force-reinstall --no-deps` added to the `pip install` above: without those
-options pip keeps the old commit while the version number is the same. `shk`
-changes often, so no file of the project but a lock file names its version. A
-separate environment for `shk`, upgrades, environments on Sherlock, use inside
-jobs, submodules and editable installs are covered in
-[Installation and connection](docs/install.md).
+Keep `~/.local/bin` on PATH. The installer also links the Sherlock and Marlowe
+skills under both `~/.codex/skills/` and `~/.claude/skills/`. Each project
+supplies its configuration (step 2 below). A venv or Conda install still works
+when a project wants its own CLI. See
+[Installation and connection](docs/install.md) for the install choices and
+how to select a stable executable for jobs.
 
 ## Quick start
 
@@ -144,7 +134,7 @@ project = "demo"
 remote_root = "/scratch/users/USER/demo"
 
 [tool.sherlock-kit.validators]
-bundle = ["python", "-m", "demo.validate_bundle"]
+bundle = [".venv/bin/python", "-m", "demo.validate_bundle"]
 ```
 
 **3. Write a job that ends with a manifest.** Its last step writes
@@ -156,12 +146,12 @@ itself:
 set -e
 mkdir -p out
 echo "hello from job $SLURM_JOB_ID" > out/hello.txt
-"$GROUP_HOME/demo/.venv-shk/bin/shk" manifest out
+/path/to/selected/bin/shk manifest out
 ```
 
-The job calls the project's install on Sherlock by its absolute path
-([how to create it](docs/install.md#environments-on-sherlock)), or the
-`sha256sum` one-liner from the skill.
+Replace the example path with the verified result of `realpath -e "$HOME/.local/bin/shk"`
+[on Sherlock before submission](docs/install.md#inside-jobs-and-controllers).
+The skill also gives a `sha256sum` one-liner for jobs without `shk`.
 
 **4. Submit, poll and pull:**
 
@@ -233,12 +223,12 @@ timeout fires, 255 when `shk` or ssh fails, 2 for a usage error.
 
 ## For agents
 
-The rules for agents on a workstation or on Sherlock and the `sherlock-kit`
-skill are package data, delivered by the installed version:
+Read the rules from the selected CLI. The user install already supplies
+both skills. Projects can optionally keep their own copies.
 
 ```sh
 shk rules workstation                              # or: shk rules cluster
-shk install-skill --project . --rules workstation  # skill for Claude Code and Codex, plus rules
+shk install-skill --project . --rules workstation  # optional project copy
 ```
 
 After a submit, an agent ends its turn, or runs one bounded `shk wait` in the
@@ -269,7 +259,7 @@ account = "marlowe-m000000"                # the base project account, required
 shk --site marlowe --project-dir marlowe doctor
 shk --site marlowe --project-dir marlowe submit --task smoke --script job.sh --partition preempt --cpus 1 --mem 2G --time 20m --dry-run
 shk --site marlowe rules workstation
-shk --site marlowe install-skill --project . --rules workstation
+shk --site marlowe install-skill --project . --rules workstation  # optional project copy
 ```
 
 On Marlowe `shk` passes the account to `sbatch`, lists only the partition

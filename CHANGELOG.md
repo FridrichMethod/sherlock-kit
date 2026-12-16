@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `sh install.sh` installs or updates a shared user CLI and the Sherlock and
+  Marlowe skills for Codex and Claude Code from the tip of `main`. Jobs can
+  keep using the resolved path of an earlier install. Project installations
+  and `shk install-skill` still work.
+
 - `shk status`, `shk wait`, `shk submit` and `shk cancel` read the pending
   tasks of an array whole. Their `squeue` and `sacct` calls now set
   `SLURM_BITSTR_LEN=0`, as `status --job-id --details` already did. Without

@@ -1400,7 +1400,7 @@ later compute stages at intervals of at least 60 seconds, with no workstation
 dependency; `shk --executor local wait` is such a poll. This does not
 authorize scheduling future agent or LLM sessions. Controllers own their
 bounded retries, checkpointing, scientific validation and accounting.
-Call the project's install by its absolute path, as
+Call the selected cluster executable by its resolved absolute path, as
 [inside jobs and controllers](install.md#inside-jobs-and-controllers) shows.
 
 Inside a Marlowe job, where every job and every attempt is billed, the
@@ -1663,11 +1663,12 @@ on Sherlock.
   directly with `shk rules workstation` or `shk rules cluster` when they are
   not already loaded.
 - Skill: `src/sherlock_kit/data/skills/sherlock-kit/SKILL.md`, for Claude Code
-  and Codex alike.
-- `install-skill` copies the agent skill into a project (`.claude/skills/` and
+  and Codex alike. The [user installer](install.md#user-installation) links
+  both sites' skills into each client's personal skills directory.
+- `install-skill` optionally copies the agent skill into a project (`.claude/skills/` and
   `.agents/skills/`) and, with `--rules`, the rules into `.claude/rules/`
   (Codex gets a hint instead); `--check` exits 1 when a copy is missing or
-  stale. Use the project environment's `shk install-skill --project .`
+  stale. Use `shk install-skill --project .`
   (optionally `--rules workstation` or `--rules cluster`).
 - When `~/.claude/rules/sherlock-kit.md` exists, `install-skill --rules` skips
   the project copy, because Claude Code already loads that file; `--force`

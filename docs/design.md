@@ -984,7 +984,14 @@ The pull contract is payload-only:
 The rules files and the skill are package data at fixed paths (contracts C1-C3,
 with `bin/shk` as C4). Package consumers may reference these paths directly.
 The rules start with an H2 and carry no front matter, HTML comments or imports,
-so consumers can load them as instructions. Projects copy the skill with
+so consumers can load them as instructions.
+[User installation](install.md#user-installation) links the CLI and both
+skills through one selector. Each Git snapshot includes the package, its
+commit ID and a launcher bound to the installation interpreter. Updating
+that selector leaves the path of an already selected job executable intact.
+The installer owns these paths. Operational commands keep no user state.
+
+Projects may also copy the skill with
 `shk install-skill`, which follows links inside the project (a shared
 `.agents/skills -> ../.claude/skills`) and refuses one that leads out of it, so
 it never writes through a link into `HOME` or another source checkout. When

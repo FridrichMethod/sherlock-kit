@@ -285,6 +285,7 @@ class BuildTests(HeadCase):
             members = {m.name.split("/", 1)[1]: m for m in bundle.getmembers() if "/" in m.name}
         for rel in (  # with the files test_release_metadata reads, so the suite runs from it
             "bin/shk",
+            "install.sh",
             "LICENSE",
             "CHANGELOG.md",
             "README.md",

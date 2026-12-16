@@ -292,7 +292,7 @@ unable to restart; pending, running, requeued and unknown jobs keep it.
 
 1. For each needed, CPU-ready lane, reserve one first-pilot slot and a unique
    unit. Save the exact request and submission token durably before calling the
-   project's installed Kit. Use the existing dry-run and preflight workflow.
+   selected Kit executable. Use the existing dry-run and preflight workflow.
 2. Submit other independent ready pilots within the campaign and pilot caps
    without waiting for the first pilot to finish. A global gate such as "model A
    must finish before model B can queue" requires an actual shared dependency.
