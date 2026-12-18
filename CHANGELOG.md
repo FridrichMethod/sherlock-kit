@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Guidance for production runs, with no change to a command, option, reply
+  key or exit code: with many jobs or arrays queued at once, an agent leaves
+  preemption and requeue to Slurm. It queues the ready work, runs one
+  `shk wait` over every name without `--wake-on requeue` or
+  `--wake-on start`, and spends its turns only on what Slurm cannot settle:
+  a `failed` name (a time limit, an error, out of memory), an `anomaly`, with
+  `--max-pending` a job that does not start or is held, and the final
+  `settled`. It reads no status and cancels, resubmits or moves nothing at a
+  requeue; each wait reply still shows `current.max_restart` and any
+  REQUEUE_HOLD for judging a stall. Both skills say so under waiting, and
+  the Sherlock skill's wait examples arm `requeue` only for a pilot; the
+  Sherlock workstation rules add "leave requeues to Slurm" beside
+  `shk wait` and, to stay within the 7 KiB cap, drop the glosses "unknown
+  outcome" for exit 5 and "offline" for `shk doctor`, which the skill
+  gives. The cluster rules and both Marlowe rules files are unchanged. The
+  campaign guide and the `wait` reference describe the same practice.
+  Rerun the user install (`sh install.sh`), or `shk install-skill` in a
+  project, to replace the installed skills.
+
 - `sh install.sh` installs or updates a shared user CLI and the Sherlock and
   Marlowe skills for Codex and Claude Code from the tip of `main`. Jobs can
   keep using the resolved path of an earlier install. Project installations

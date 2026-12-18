@@ -94,6 +94,16 @@ How the rules files carry particular site rules:
   session; where the harness reports no such exit, run it in the foreground
   with a `--timeout` within the tool-call limit, or end the turn. It also asks
   for at most one wait at a time, over every name to watch.
+- Preemption and requeue are left to Slurm (owner default, 2026-12-18): with
+  many jobs queued at once, an agent waits once over every name and spends
+  its turns only on what Slurm cannot settle, a failure such as a time limit
+  or an error, an anomaly or a job that does not start. The workstation file
+  says so beside `shk wait` ("leave requeues to Slurm"); the cluster file,
+  which is at the cap, leaves it to the skill. The skill and the
+  [campaign guide](campaign-throughput.md#keep-the-coordinator-productive)
+  carry the detail: no `--wake-on requeue` or `--wake-on start` in
+  production, no status read, cancel, resubmit or move at a requeue, and
+  `current.max_restart` in each wait reply for judging a stall.
 - Rule 1 sends sustained computation, significant CPU or memory use, GPUs,
   intensive I/O and many processes to the scheduler and allows light editing,
   inspection and job preparation on login nodes; `software.md` (recommended
@@ -285,7 +295,9 @@ stated elsewhere:
   limits and elapsed time, one of the site's own discovery commands, which
   `AGENTS.md` names under "First, find out where you are";
 - in the workstation file, that `submit --dry-run` needs no socket, which the
-  skill's setup check and the [installation guide](install.md) state;
+  skill's setup check and the [installation guide](install.md) state, and
+  the glosses "unknown outcome" for exit 5 and "offline" for `shk doctor`,
+  which the skill's exit code table and setup check give;
 - in the GPU scheduling defaults, the comparison of authorized partitions by
   queue, setup, compute and recovery time and the pointer to department and
   `owners` partitions, which the skill and the

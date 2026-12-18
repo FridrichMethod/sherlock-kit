@@ -337,6 +337,24 @@ must still meet current partition permissions, occupancy requirements and caps.
 
 ## Keep the coordinator productive
 
+Between decision points an agent coordinator spends no turn. Once the ready
+work is queued, it runs one bounded `shk wait` over every live name in the
+background ([waiting from an agent](cli.md#waiting-from-an-agent)), and the
+end of that wait is the next decision point. A preemption or requeue is not
+one: Slurm puts a requeueable job back in the queue and its script resumes
+from its checkpoint. The coordinator therefore waits without
+`--wake-on requeue` and `--wake-on start`, reads no status for a requeue, and
+does not cancel, resubmit or move the job. It acts on what Slurm cannot
+settle: a `failed` name (a time limit, an error, out of memory), an `anomaly`,
+with `--max-pending` a job that does not start or is held, and the final
+`settled`. `--wake-on task-failed` is worth a turn on an array only when the
+failure would repeat in the elements still to run. Restarts are not lost:
+every reply carries `current.max_restart` and any REQUEUE_HOLD, which step 1
+below reads, and a script that exits nonzero when it restarts without
+checkpoint progress turns a stall into a failure. `--wake-on requeue` is for
+the pilot that proves the resume, or for a job whose restarts the user asked
+to watch.
+
 At each bounded decision point:
 
 1. Read the local UTC clock. Batch due status checks, respect every
@@ -435,7 +453,8 @@ score. Other checkpoint schemes must state their equivalent guarantees up front.
 | A GPU job spends startup time on general CPU tests | Startup timeline | Move those tests into local preparation; retain mandatory in-allocation gates. |
 | Many jobs are pending despite free-looking GPUs | Complete status, current request and schedulable resources | Consider a bounded request change with `shk update`, which keeps the job id and its dependents, or a safe transfer; do not assume a scheduler defect. |
 | Local GPU is idle while work is ready | Compatibility, ownership and admission leases | Dispatch an unowned ready unit, or complete a verified ownership transfer first. |
-| A mutation reply is lost, or an owners job is pending again | Saved token, known job ID and detailed status | Check Slurm evidence; retain ownership and the reserved slot. |
+| A mutation reply is lost | Saved token, known job ID and detailed status | Check Slurm evidence; retain ownership and the reserved slot. |
+| An owners job was preempted and is pending again | Nothing at the requeue; `current.max_restart` in the next wait reply | Leave it to Slurm; retain ownership and the reserved slot. Diagnose only restarts without checkpoint progress. |
 | A seed restarts or a low-quality result is produced | Unit completeness versus scientific QC | Rerun only interrupted technical units; retain complete low-quality outputs. |
 | Setup dominates many small jobs | Measured startup and unit walltime | Bundle more units without changing their scientific budgets. |
 | Preparation appears stalled with an idle agent | Agent state and last dispatched task | Explicitly wake it with a bounded task; a queued message is not execution. |

@@ -923,7 +923,14 @@ ends `failed`) and with the same `--max-pending` as before, never what is
 left of it: each wait counts the bound from its own first read, so a wake
 postpones it for a name that still has no running task, and a name kept after
 `max_pending` is reported again one bound later, while a bound cut to what is
-left would end the next wait within minutes. The count restarts with every
+left would end the next wait within minutes. With many jobs or arrays queued
+at once the agent leaves preemption and requeue to Slurm: a requeueable job
+returns to the queue and restarts by itself, so the agent waits without
+`--wake-on requeue` and `--wake-on start`, reads no status for a requeue, and
+spends its turns on the outcomes Slurm cannot settle (`failed`, `anomaly`,
+`max_pending`, the final `settled`); the restarts still show in each reply's
+`current.max_restart`
+([campaign guide](campaign-throughput.md#keep-the-coordinator-productive)). The count restarts with every
 wait, after a `timeout` too, so a wait ends `max_pending` only if its
 `--timeout` is at least a minute longer than `--max-pending`; an agent whose
 waits are shorter (a foreground wait within a tool-call limit) judges the
