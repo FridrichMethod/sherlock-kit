@@ -60,7 +60,7 @@ Add `--check` to compare those copies without writing.
 
 ## Install forms
 
-`shk --version` prints `sherlock-kit 0.17.0 (FORM)`. The `submit` spec
+`shk --version` prints `sherlock-kit 0.18.0 (FORM)`. The `submit` spec
 records that line. Consumers should read `schema_version` and the documented
 reply keys. Use the installed command's `--help` to check available options.
 

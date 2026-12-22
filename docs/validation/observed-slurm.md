@@ -383,6 +383,11 @@ exceeds the job's memory; `ssh` from one compute node to another; and
   the fold hides the state REQUEUE_HOLD too. Plain `shk status`, `shk wait` and
   the read of `shk submit` therefore pass `--array`. The fold of such an element
   has not been observed on Sherlock.
+- For a held 4-element array with a run limit of 1, `squeue --array` printed
+  one PENDING row per element (`N_0` to `N_3`, all with the array id as physical
+  id and the same submission time), where `squeue` without it and `sacct`
+  printed `N_[0-3%1]`. `shk status` counted 4 pending tasks (verified live with
+  0.18.0).
 - Started array tasks are sacct rows `N_k`, each with its own physical id
   (`JobIDRaw`); the **last task to leave the array keeps the array id as its
   physical id**. In the 0.3.0 array, tasks 0 to 2 got new physical ids and
@@ -438,6 +443,11 @@ exceeds the job's memory; `ssh` from one compute node to another; and
   and a job held until it was cancelled was never eligible. Once the controller
   purges such a job, a lookup by name sees neither `squeue` nor `sacct` rows, so
   the name reads as `new` (or `stale` with spec files).
+- `squeue -t all` still listed a job as CANCELLED almost 12 minutes after it was
+  cancelled while held, so Sherlock keeps ended jobs longer than Slurm's default
+  `MinJobAge` of 300 s. A `shk wait` that had seen the job pending ended with
+  `failed` at its next read, 10 min 47 s after the cancel (verified live with
+  0.18.0).
 - `sacct -S now-31days` worked; `now-45days` and `now-60days` failed with
   `sacct: error: Too wide of a date range in query` (exit 1), so a status window
   much beyond 30 days fails on Sherlock; `shk status --since` accepts 1 to 31
@@ -761,6 +771,15 @@ live with the 0.5.0 fix tree).
   node.
 - `shk push` of a code snapshot through `sherlock-dtn` with
   `rsync -rlt --protect-args --partial` worked (verified live with 0.4.0).
+- A push into an existing directory that root owns and the group may write to
+  (`$GROUP_SCRATCH`), with an empty LOCAL, ended in rsync exit 23,
+  `failed to set times on "/scratch/groups/<group>/.": Operation not permitted`,
+  with 0.17.0. With `--remote-option=--omit-dir-times` and
+  `--remote-option=--omit-link-times` the DTN accepted the push and it ended in
+  exit 0, and the time of the directory did not change. A small tree pushed
+  twice with the same options kept the old modification times of its files, and
+  its directories and its symlink got the time of the push (verified live with
+  0.18.0).
 - `shk pull --validate` read `SHA256SUMS` through the control host, fetched the
   listed files with `--files-from=-` through `sherlock-dtn` (accepted),
   verified them, ran the project validator from the project root and promoted
@@ -828,7 +847,9 @@ tests:
   [partition read](#partition-tiers-and-preemption) and two CPU-only will-run
   tests are the evidence for `hns`;
 - an `--after-corr` dependency that is satisfied or fails: the one observed was
-  [between held arrays](#a-held-array-that-waits-for-another).
+  [between held arrays](#a-held-array-that-waits-for-another);
+- a `shk wait` whose pending job left both `squeue` and `sacct` between two
+  reads: seen with Slurm 25.11.9 in a local lab, not on Sherlock.
 
 PreemptType, `EnforcePartLimits` and the limits of the partition QOS were not
 read either: the [partition read](#partition-tiers-and-preemption) ran

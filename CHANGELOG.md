@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
+
+This release fixes what a full review of the code found, installs one CLI and
+both skills per user with `sh install.sh`, and adds guidance for production
+runs. No command, option or reply key is removed. The differences that a
+caller is most likely to notice, all described below: `submit` with several GPUs and one task adds
+`--nodes=1`, and it refuses five more `#SBATCH` options; a repeated option that
+takes one value and an empty directory argument are usage errors; the current
+job of a name is the one submitted last; and `wait` ends with `failed` where it
+could say `settled` for a job cancelled before it could run. The Sherlock
+workstation rules and both skills changed. Projects pick this up with their next
+unpinned install; rerun `shk install-skill` with the same `--rules` to replace
+the installed skill and rules.
 
 - Guidance for production runs, with no change to a command, option, reply
   key or exit code: with many jobs or arrays queued at once, an agent leaves
