@@ -455,7 +455,8 @@ counts as the newest, but a cancelled one counts as the earliest: a windowed
    `-p`/`--partition`, `-a`/`--array`, `-d`/`--dependency`, `-b`/`--begin`,
    `-J`/`--job-name`, `-H`/`--hold`, and `--comment` when a submission token
    sets Comment), set one that sbatch refuses beside `shk`'s own
-   (`--mem-per-cpu`, `--mem-per-gpu`, `--cpus-per-gpu`) or start a
+   (`--mem-per-cpu`, `--mem-per-gpu`, `--cpus-per-gpu`), set `-W`/`--wait`,
+   with which sbatch returns only after the job has ended, or start a
    heterogeneous job (`hetjob`, `packjob`); a borrowed partition needs
    `--courtesy-ack`. The denylist follows sbatch's getopt parsing: abbreviated
    long options (`--part`) and short flags bundled after value-less ones

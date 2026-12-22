@@ -127,7 +127,7 @@ Errors print `{"ok": false, "error": TOKEN, "message": ..., "hint": ...}` withou
 ## Job scripts
 
 - `module` works under a plain `#!/bin/bash`, the Slurm clients are on PATH, no GPU is visible without `--gpus`, and compute nodes reach the internet. `TMPDIR` is `/tmp`; job-local space is `/local_scratch/$USER.$SLURM_JOB_ID`, wiped when the job ends: copy what must survive to scratch. The job environment is captured from a login shell, so keep login startup files light and quiet: a failing capture can leave a job requeued and held.
-- The job runs in `--run-dir` (default `<remote_root>/runs/<name>`), which keeps `.shk/<name>.<jobid>.sh` and `.json`. `$SHK_NAME` holds the job name and `$SHK_SUBMISSION_TOKEN` the token of `--submission-token`; no variable names the site. `#SBATCH` lines may not set what shk owns (account, exclude, GPUs or gres, TRES per task, memory or CPUs per GPU, memory per CPU, partition, array, dependency, begin, job name, hold).
+- The job runs in `--run-dir` (default `<remote_root>/runs/<name>`), which keeps `.shk/<name>.<jobid>.sh` and `.json`. `$SHK_NAME` holds the job name and `$SHK_SUBMISSION_TOKEN` the token of `--submission-token`; no variable names the site. `#SBATCH` lines may not set what shk owns (account, exclude, GPUs or gres, TRES per task, memory or CPUs per GPU, memory per CPU, partition, array, dependency, begin, job name, hold, wait).
 - Preemption restarts the script from the top: checkpoint and resume as the rules say, and stop at the authorized retry bound, for example `[ "${SLURM_RESTART_COUNT:-0}" -le 3 ] || exit 1` near the top. `SLURM_RESTART_COUNT` is unset in the first attempt and counts every restart: preemptions, failed launches and self-requeues alike.
 
 ## Inside a job

@@ -493,10 +493,11 @@ The script's leading `#SBATCH` lines may set anything except what `shk` owns
 `-J`/`--job-name`, `-H`/`--hold`, and `--comment` when `--submission-token`
 sets Comment), the options that `sbatch` refuses beside the `--mem` and
 `--cpus-per-task` of `shk` (`--mem-per-cpu`, `--mem-per-gpu`,
-`--cpus-per-gpu`) and a `hetjob` or `packjob` separator: heterogeneous jobs are
-refused. Matching follows sbatch's own parsing, so abbreviated long options
-(`--part=gpu`) and short flags bundled after value-less ones (`-Hp gpu`) count
-too.
+`--cpus-per-gpu`), `-W`/`--wait`, with which `sbatch` returns only after the job
+has ended ([`shk wait`](#wait) replaces it), and a `hetjob` or `packjob`
+separator: heterogeneous jobs are refused. Matching follows sbatch's own
+parsing, so abbreviated long options (`--part=gpu`) and short flags bundled
+after value-less ones (`-Hp gpu`) count too.
 
 `shk` always passes `--cpus-per-task`, `--mem`, `--time`, `--ntasks` (1 unless
 `--tasks N`), `--chdir`, `--output`, `--error`, `--export` and `--requeue` or
