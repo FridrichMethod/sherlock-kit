@@ -327,10 +327,20 @@ that the name did not have before the submit.
 For GPU selection, use a broad compatible `--constraint` and a `--prefer` subset
 for L40/A/H and discovered compatible future B/newer GPUs. The optional
 `--prefer` tier is purely a compute-capability ordering, so it applies across
-projects. `--prefer` is soft: Slurm tries it first, then the fallback
-`--constraint`, and it tries the preference independently of the fallback, so
-repeat all hard requirements in both. These are explicit arguments, not TOML
-defaults; see [GPU scheduling and bundles](campaign-throughput.md).
+projects. `--prefer` is soft only in the queue: Slurm tries it first, then the
+fallback `--constraint`, and it tries the preference independently of the
+fallback, so repeat all hard requirements in both. These are explicit arguments,
+not TOML defaults; see [GPU scheduling and bundles](campaign-throughput.md).
+
+At submission Slurm tests only the preference: when no node of the listed
+partitions has a preferred feature and can hold the whole request, `sbatch`
+rejects the job (`Requested node configuration is not available`, exit 5), even
+if nodes match `--constraint` and `--preflight`, which tests only
+`--constraint`, passed. A held job, or one changed with `shk update`, is
+accepted and then stays pending with `BadConstraints`. Check the models with
+`shk resources --partition P --summary --by sku`, then widen or drop `--prefer`.
+This rests on [the Slurm source and a local container](validation/observed-slurm.md#job-updates),
+not on Sherlock, where the setting that turns the test off is not known.
 
 ### CPU thread budget
 
@@ -434,7 +444,8 @@ staged spec file has sorted keys.
 script/resources to `sbatch --test-only` as a read: no job, run directory or
 provenance is created. Its `preflight` object retains returncode, stdout and
 stderr; rejection is exit 3, read failure is never unknown. It is the way to
-get a definitive Slurm verdict on a request without creating a job.
+get a definitive Slurm verdict on a request without creating a job, except on
+`--prefer`, which it does not test ([GPU selection](#gpu-selection)).
 
 ### Preflight start estimate
 
