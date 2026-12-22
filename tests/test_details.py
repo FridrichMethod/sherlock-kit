@@ -482,6 +482,21 @@ class ArrayCountTests(DetailsFlow):
         self.assertEqual(entry["current"]["tasks"]["missing"], 3)
 
 
+class RecordFieldTests(DetailsFlow):
+    def test_queue_time_counts_days(self):
+        row = queue("7200", "7200", "RUNNING", nodes="sh01-01n01")
+        row[4] = "1-02:03:04"
+        self.canned(queue=[row], jobs=[record("7200", state="RUNNING")])
+        details = self.details("--job-id", "7200")[1]["details"]
+        self.assertEqual(details["queue"][0]["elapsed_seconds"], 93784)
+
+    def test_a_physical_element_id_is_found_and_the_window_is_reported(self):
+        self.canned(accounting=[account("7600_2", "7601", "COMPLETED")])
+        details = self.details("--job-id", "7601", "--since", "9")[1]["details"]
+        self.assertEqual([row["job_id"] for row in details["accounting"]], ["7600_2"])
+        self.assertEqual((details["missing_job_ids"], details["history_window_days"]), ([], 9))
+
+
 class EntryEvidenceTests(DetailsFlow):
     """One entry's partial evidence does not withdraw another entry's final cost."""
 
