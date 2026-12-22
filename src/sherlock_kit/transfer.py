@@ -2,8 +2,7 @@
 
 push: rsync -rlt LOCAL/ into data_host:REMOTE/ (below remote_root unless --anywhere); it never
 deletes. -t keeps the local modification times, so a re-push skips unchanged files instead of
-rewriting them (and refreshing their scratch purge clock); pushed files that are old locally can
-therefore be purge-eligible on scratch soon after the push.
+rewriting them (and refreshing their scratch purge clock).
 
 pull: read REMOTE/SHA256SUMS through the control host (data/remote/manifest.sh); it must list every
 regular file under REMOTE except SHA256SUMS and .shk* entries, and a REMOTE that find cannot list
