@@ -709,7 +709,8 @@ def _register_submit(subparsers: Subparsers) -> None:
         nargs="+",
         default=[],
         metavar="JOBID",
-        help="start each array element after the matching element succeeds in all listed jobs; repeatable",
+        help="start each array element after the matching element succeeds in all listed jobs; "
+        "list only jobs still queued or running; repeatable",
     )
     parser.add_argument("--run-dir", help="default <remote_root>/runs/<name>")
     parser.add_argument(
