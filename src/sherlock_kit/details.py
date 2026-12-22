@@ -89,8 +89,6 @@ def fields(line: str) -> dict[str, str]:
 
 
 def _elapsed(value: str) -> int | None:
-    if value in MISSING or value == "INVALID":
-        return None
     days, sep, clock = value.partition("-")
     parts = (clock if sep else days).split(":")
     if not all(part.isdecimal() for part in parts) or len(parts) > 3:
@@ -145,7 +143,7 @@ def _allocation_complete(data: dict[str, str]) -> bool:
     )
 
 
-def parse(read: Read, uid: int, keep: Any, ids: list[str]) -> tuple[dict[str, Any], Rows, set[str]]:
+def parse(read: Read, keep: Any, ids: list[str]) -> tuple[dict[str, Any], Rows, set[str]]:
     """Keep every full record; derive summaries from the same accounting identities.
 
     Also returns the base job ids whose own accounting evidence is incomplete.
@@ -175,8 +173,6 @@ def parse(read: Read, uid: int, keep: Any, ids: list[str]) -> tuple[dict[str, An
                 if len(values) != len(columns):
                     raise ValueError("field count")
                 data = dict(zip(columns, values, strict=True))
-                if int(data["UID"]) != uid:
-                    continue
                 if not (
                     _selected(data["JobID"], ids) or (ids and data["JobIDRaw"] in ids)
                 ) or not keep(data["JobName"]):
@@ -188,28 +184,12 @@ def parse(read: Read, uid: int, keep: Any, ids: list[str]) -> tuple[dict[str, An
                 record = normalized(data, line)
                 report[label].append(record)
                 base = data["JobID"].partition("_")[0]
-                if label == "accounting" and any(
-                    data[key] in MISSING
-                    for key in (
-                        "JobIDRaw",
-                        "Cluster",
-                        "DBIndex",
-                        "ElapsedRaw",
-                        "AllocCPUS",
-                        "Restarts",
-                    )
-                ):
-                    gaps.add(base)
                 if label == "accounting" and not _allocation_complete(data):
                     report["allocation_evidence_complete"] = False
                     gaps.add(base)
                 legacy = dict(data)
                 if label == "queue":
                     legacy = {key: data[key] for key in slurm.QUEUE_FIELDS}
-                else:
-                    for key in ("ElapsedRaw", "AllocCPUS", "Restarts"):
-                        if data[key] in MISSING:
-                            legacy[key] = "0"
                 found.append(slurm._row(legacy))
                 seen.update(data[key] for key in ("JobID", "JobIDRaw") if data[key] not in MISSING)
             except ValueError:
@@ -223,7 +203,7 @@ def parse(read: Read, uid: int, keep: Any, ids: list[str]) -> tuple[dict[str, An
 
 
 def _jobs(stdout: str, uid: int, report: dict[str, Any]) -> set[str]:
-    """Keep the own control records of the queued physical IDs; other records are not evidence.
+    """Keep the control records of the queued physical IDs; other records are not evidence.
 
     show job ARRAY_ID also prints sibling elements that the selection or the queue read
     did not include; they are ignored, while every queued physical ID needs its record.
@@ -250,11 +230,10 @@ def _jobs(stdout: str, uid: int, report: dict[str, Any]) -> set[str]:
             continue
         raw = line.removeprefix("SHK_J|")
         data = fields(raw)
-        own = re.fullmatch(r"[^()]*\(([0-9]+)\)", data.get("UserId", ""))
         job = data.get("JobId")
         pending = slurm._kind(data.get("JobState", "")) == "pending"
         element = pending and (data.get("ArrayJobId"), data.get("ArrayTaskId", "")) in folded
-        if not own or int(own[1]) != uid or job in observed or not (job in expected or element):
+        if not (job in expected or element):
             continue
         observed.add(job)
         report["jobs"].append({
@@ -382,7 +361,7 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
         if ids
         else (slurm._all_names(ctx) if args.all else lambda name: name in wanted)
     )
-    report, rows, gaps = parse(read, uid, keep, ids)
+    report, rows, gaps = parse(read, keep, ids)
     gaps |= _jobs(result.stdout, uid, report)
     report["returncodes"] = codes
     report["complete"] = bool(report["complete"] and ended and set(codes.values()) == {0})

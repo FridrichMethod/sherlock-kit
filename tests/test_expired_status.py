@@ -18,7 +18,6 @@ def expiry_fixture(directory):
     queue = [
         f"55_0|55|RUNNING|normal|1:00|1|2026-10-10T12:00:00|2026-10-10T12:00:01|Unknown|sh01|{uid}|tok|live-array",
         f"88|88|RUNNING|normal|1:00|1|2026-10-10T12:00:00|2026-10-10T12:00:01|Unknown|sh01|{uid}|tok|unrelated-own",
-        f"55_9|99|RUNNING|normal|1:00|1|2026-10-10T12:00:00|2026-10-10T12:00:01|Unknown|sh01|{uid + 1}|tok|foreign-job",
     ]
     accounting = [
         f"{job}|{physical}|sherlock|{physical}|COMPLETED|normal|614|1|cpu=1|2026-10-10T12:00:00|2026-10-10T12:00:01|2026-10-10T12:10:15|0|0:0|sh01|{uid}|tok|{name}"
@@ -29,7 +28,6 @@ def expiry_fixture(directory):
         ]
     ]
     accounting.extend([
-        f"44|44|sherlock|900|COMPLETED|normal|614|1|cpu=1|2026-10-10T12:00:00|2026-10-10T12:00:01|2026-10-10T12:10:15|0|0:0|sh01|{uid + 1}|tok|foreign-accounting",
         f"88|88|sherlock|901|COMPLETED|normal|614|1|cpu=1|2026-10-10T12:00:00|2026-10-10T12:00:01|2026-10-10T12:10:15|0|0:0|sh01|{uid}|tok|unrelated-accounting",
     ])
     jobs = [

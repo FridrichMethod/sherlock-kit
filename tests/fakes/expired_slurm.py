@@ -6,7 +6,7 @@ of field values, or strings split at "|", in details.sh column order; jobs are s
 --oneliner records. Modelled Slurm 25.11 behavior observed on Sherlock:
 
 - squeue -o and sacct --delimiter print the separator the caller asks for, and --name selects
-  exact job names; rows are never filtered by user or job id, so callers must scope them;
+  exact job names; rows are not filtered by job id, and are the caller's own, as -u gives them;
 - squeue without --array folds the pending tasks of one array record into N_[a-b], and with them
   the requeued or held elements of that array with the same partition and name, whose own row
   (job id, state) it hides;

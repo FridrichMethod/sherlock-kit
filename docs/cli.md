@@ -691,9 +691,8 @@ Requeue and array identity. All records are restricted to the current UID.
 
 **Completeness.** A failed `squeue` or `sacct` read, or a selected name none of
 whose rows parse, exits 1 `malformed_read` like plain status, with `details`
-and without `names`. A failed control read, missing requested IDs, malformed
-rows or missing accounting cost identity make `complete` false and retain
-available facts; a failed control read alone still exits 0. Accounting rows of
+and without `names`. A failed control read, missing requested IDs or malformed
+rows make `complete` false and retain available facts; a failed control read alone still exits 0. Accounting rows of
 jobs that never had an allocation (AllocCPUS 0, ElapsedRaw 0, no Start and no
 AllocTRES, in any state such as PENDING or `CANCELLED by UID`) are structurally
 complete, and a terminal one has a final zero cost. Missing allocation TRES
@@ -704,7 +703,7 @@ job id order; legacy jobs often share a script name, so `duplicate_live`
 (across the selected jobs) and `unknown_partition` apply to `shk.` names only.
 
 - Each entry's `current.evidence_complete` covers its own job (accounting
-  identity and allocation, control records, restart history, partial scope)
+  allocation, control records, restart history, partial scope)
   and malformed lines that no job can be told apart from; `cost.final`
   requires it, while `complete` is the conjunction over the whole query.
 - A requested ID without readable rows (a hetjob's `N+k`, for example) has no

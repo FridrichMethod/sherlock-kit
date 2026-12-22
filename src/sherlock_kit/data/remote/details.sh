@@ -43,13 +43,12 @@ queue() {
     format=$(printf "%s" "%i|%A|%T|%P|%M|%C|%V|%S|%e|%N|%U|%k|%j" | tr "|" "$sep")
     env TZ=UTC LC_ALL=C SLURM_TIME_FORMAT=standard SLURM_BITSTR_LEN=0 squeue -h --local -t all -u "$u" "$@" -o "$format"
 }
-scope() { # own rows of the requested IDs, or of names starting with the --all prefix
+scope() { # rows of the requested IDs, or of names starting with the --all prefix
     if [ "$mode" = all ]; then
-        awk -F "$sep" -v uid="$uid" -v prefix="$prefix" \
-            "\$11 ~ /^[0-9]+$/ && \$11 == uid && index(\$13, prefix) == 1"
+        awk -F "$sep" -v prefix="$prefix" "index(\$13, prefix) == 1"
     else
-        awk -F "$sep" -v wanted="$selector" -v uid="$uid" \
-            "BEGIN { n=split(wanted, ids, \",\") } \$11 ~ /^[0-9]+$/ && \$11 == uid { \
+        awk -F "$sep" -v wanted="$selector" \
+            "BEGIN { n=split(wanted, ids, \",\") } { \
             for (i=1; i<=n; i++) if (\$1 == ids[i] || \$2 == ids[i] || \
             (index(ids[i], \"_\")==0 && index(\$1, ids[i] \"_\")==1)) { print; break } }"
     fi

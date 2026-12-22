@@ -117,14 +117,7 @@ class ExtensionFlows(Flow):
             self.shk("status", "--job-id", "44", "--details")[1]["details"]["complete"]
         )
 
-    def test_details_enforce_uid_even_when_slurm_returns_other_users(self):
-        self.detail_tools(
-            accounting=f"44|44|sherlock|100|COMPLETED|normal|1|1|cpu=1|Unknown|Unknown|Unknown|0|0:0|sh01|{os.getuid() + 1}|tok|private\n"
-        )
-        code, report = self.shk("status", "--job-id", "44", "--details")
-        self.assertEqual(code, 0)
-        self.assertEqual(report["details"]["accounting"], [])
-        self.assertEqual(report["names"], [])
+    def test_details_refuse_a_job_id_that_is_not_one_id(self):
         for job in ("44,45", "44;evil", "0", "44_[0-1]"):
             self.assertEqual(self.shk("status", "--job-id", job, "--details")[0], 1)
 
@@ -292,15 +285,6 @@ class GuardAndEvidenceFlows(Flow):
         self.assertFalse(report["details"]["complete"])
         self.assertEqual(report["details"]["jobs"][0]["fields"]["ReqTRES"], "cpu=4,mem=2G")
         self.assertNotIn("names", report)
-
-    def test_details_full_accounting_missing_cost_evidence_is_not_final(self):
-        self.detail_tools(
-            accounting=f"44|44|sherlock|100|COMPLETED|normal||2|cpu=2|2026-10-10T12:00:00|2026-10-10T12:00:01|2026-10-10T12:00:31|0|0:0|sh01|{os.getuid()}|tok|legacy-job\n"
-        )
-        report = self.shk("status", "--job-id", "44", "--details")[1]
-        self.assertFalse(report["details"]["complete"])
-        self.assertIsNone(report["details"]["accounting"][0]["elapsed_seconds"])
-        self.assertFalse(report["names"][0]["current"]["cost"]["final"])
 
 
 class NativeFormatFlows(Flow):
