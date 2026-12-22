@@ -310,7 +310,8 @@ class ProfileAndArgvTests(Case):
         self.assertEqual(self.build(array="3", after_ok=["11"]).argv[-1], "--dependency=afterok:11")
         owners = self.build(
             partition="owners",
-            gpus=1,
+            gpus=4,
+            tasks=3,
             constraint="GPU_SKU:H100_SXM5|GPU_SKU:A100",
             signal="B:USR1@60",
             after_ok=["11", "12_3"],
@@ -323,16 +324,19 @@ class ProfileAndArgvTests(Case):
                 cpus,
                 "--requeue",
                 "--open-mode=append",
-                *TAIL,
+                "--ntasks=3",
+                *TAIL[1:],
                 *SINGLE_LOGS,
                 "-G",
-                "1",
+                "4",
                 "--constraint=GPU_SKU:H100_SXM5|GPU_SKU:A100",
                 "--signal=B:USR1@60",
                 EXPORT,
                 "--dependency=afterok:11:12_3,singleton",
             ],
         )
+        frozen = owners.document["resources"]
+        self.assertEqual((frozen["cpus"], frozen["tasks"], frozen["gpus"]), (2, 3, 4))
         self.assertIn("--no-requeue", self.build(partition="owners", requeue=False).argv)
         owners_array = self.build(array="2", partition="owners").argv
         self.assertFalse(any(option.startswith("--dependency") for option in owners_array))
