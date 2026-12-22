@@ -410,7 +410,9 @@ class PullTests(TransferCase):
         self.assertEqual(self.stage.stat().st_mode & 0o777, 0o700)
         self.assert_refused(self.pull(), 1, "verify_failed")
         (self.remote / "result.json").write_text('{"value": 42}\n')
+        fetched = (self.stage / "nested/log.txt").stat().st_mtime_ns
         self.assertEqual(self.pull()[0], 0)  # resumes: --checksum refetches only the changed file
+        self.assertEqual((self.dest / "nested/log.txt").stat().st_mtime_ns, fetched)
         self.assertFalse(self.stage.exists())
         self.assertEqual(tree(self.dest), self.expected())
 
@@ -456,7 +458,12 @@ class PullTests(TransferCase):
         result = self.pull("--validate", "bad")
         self.assert_refused(result, 1, "validator_failed")
         self.assertIn("science says no", result[1]["message"])
-        self.assertEqual(self.pull("--validate", "ok")[0], 0)
+        self.configure("transfer_timeout = 900")
+        with patch.object(executor, "_spawn", wraps=executor._spawn) as spawn:
+            self.assertEqual(self.pull("--validate", "ok")[0], 0)
+        self.assertEqual(
+            [c.args[2] for c in spawn.mock_calls if "shk-validate" in c.args[0]], [900]
+        )
         self.assertEqual(self.receipt()["validator"], "ok")
 
     def test_validators_run_only_from_a_configuration_the_user_owns(self):
@@ -763,6 +770,7 @@ class RefusalAndPushTests(TransferCase):
         source, target = self.tmp / "local", self.root / "pushed"
         self.write(source, {"a b.txt": "1\n", "deep/x": "2\n"})
         (source / "link").symlink_to("a b.txt")
+        os.utime(source / "deep/x", (1600000000, 1600000000))
         self.write(target, {"keep": "remote only\n"})
         code, body = self.shk("push", str(source), str(target))
         self.assertEqual((code, body["action"]), (0, "pushed"), body)
@@ -771,6 +779,7 @@ class RefusalAndPushTests(TransferCase):
             {"a b.txt": b"1\n", "deep/x": b"2\n", "keep": b"remote only\n", "link": b"1\n"},
         )
         self.assertTrue((target / "link").is_symlink())
+        self.assertEqual((target / "deep/x").stat().st_mtime, 1600000000)
         calls = len(self.fake.calls())
         for remote in (self.tmp / "elsewhere", f"{self.root}-evil/x"):
             self.assertEqual(
@@ -786,6 +795,21 @@ class RefusalAndPushTests(TransferCase):
             self.shk("push", str(source), str(self.tmp / "elsewhere"), "--anywhere")[0], 0
         )
         self.assertEqual((self.tmp / "elsewhere" / "deep" / "x").read_text(), "2\n")
+
+    def test_push_to_remote_root_itself_uses_transfer_timeout_and_rsync_255_is_exit_4(self):
+        self.configure("transfer_timeout = 7")
+        real, timeouts = executor._spawn, []
+
+        def lost(argv, data, timeout):
+            if argv[0] != "rsync":
+                return real(argv, data, timeout)
+            timeouts.append(timeout)
+            return 255, b"", b"Connection closed by remote host\n"
+
+        with patch.object(executor, "_spawn", lost):
+            result = self.shk("push", str(self.project), str(self.root))
+        self.assert_error(result, 4, "transfer_failed")
+        self.assertEqual(timeouts, [7])
 
 
 if __name__ == "__main__":
