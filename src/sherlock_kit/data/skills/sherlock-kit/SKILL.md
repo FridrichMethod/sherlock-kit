@@ -110,14 +110,11 @@ L40, A and H families and future B or newer families. They form one preferred
 tier; OR order does not rank those families. The tier is purely a
 compute-capability ordering, so it applies across projects. `--prefer` is soft
 only in the queue: Slurm tries it first, then the fallback `--constraint`. At
-submission it is a requirement: when no node of the listed partitions has a
-preferred feature and can hold the request, `sbatch` rejects the job
-(`Requested node configuration is not available`, exit 5), even after a passed
-`--preflight`, which tests only `--constraint`. A held job is accepted and, once
-released, pends with `BadConstraints`, as does a pending job changed with
-`shk update`. Check the models with
-`shk resources --partition P --summary --by sku`, then widen or drop
-`--prefer`. With the candidate inventory above, the preferred expression is:
+submission some node of the listed partitions must have a preferred feature and
+hold the request, or `sbatch` rejects the job (exit 5), which `--preflight` does
+not show: check with `shk resources --partition P --summary --by sku`, then
+widen or drop `--prefer`. With the candidate inventory above, the preferred
+expression is:
 
 ```text
 GPU_SKU:A100_PCIE|GPU_SKU:A100_SXM4|GPU_SKU:A40|GPU_SKU:H100_SXM5|GPU_SKU:H200_SXM5|GPU_SKU:L40S
