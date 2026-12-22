@@ -440,12 +440,15 @@ class SherlockIdentityTests(SiteCase):
             )
             self.assertEqual((code, reply["error"]), (1, "verify_failed"))  # nothing fetched
         ssh = shlex.join(["ssh", *(option.format(15) for option in executor.DIAL)])
+        push = ["rsync", "-rlt", "--protect-args", "--partial"]
+        pull = ["rsync", "-r", "--protect-args", "--checksum", "--partial", "--chmod=Du+rwx"]
+        pull += ["--from0", "--files-from=-"]
         stage = project / "results" / ".run.shk-stage"
         self.assertEqual(
             seen,
             [
-                [*transfer.PUSH, "-e", ssh, "--", f"{project}/", f"sherlock-dtn:{self.tmp / 'r'}/"],
-                [*transfer.PULL, "-e", ssh, "--", f"sherlock-dtn:{remote}/", f"{stage}/"],
+                [*push, "-e", ssh, "--", f"{project}/", f"sherlock-dtn:{self.tmp / 'r'}/"],
+                [*pull, "-e", ssh, "--", f"sherlock-dtn:{remote}/", f"{stage}/"],
             ],
         )
         self.assertEqual(

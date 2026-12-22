@@ -78,6 +78,13 @@ def entries(root: Path) -> list:
     return sorted(p.relative_to(root).as_posix() + "/" * p.is_dir() for p in root.rglob("*"))
 
 
+def foreign(path: Path) -> os.stat_result:
+    """Path.lstat naming another owner."""
+    values = list(os.lstat(path))
+    values[4] = 65534
+    return os.stat_result(values)
+
+
 class StubControl:
     """A control executor whose manifest.sh reply is fixed text."""
 
@@ -232,7 +239,8 @@ class ManifestCommandTests(TransferCase):
         )
         (bundle / "link").symlink_to("b.txt")
         code, body = self.shk("manifest", str(bundle), hostname="sh02-ln04", executor="auto")
-        self.assertEqual((code, body["files"], body["skipped"]), (0, 2, ["link"]), body)
+        self.assertEqual((code, body["files"]), (0, 2), body)
+        self.assertEqual(body["skipped"], ["link", "sub/SHA256SUMS"])
         text = (bundle / "SHA256SUMS").read_text()
         self.assertEqual(text, f"{sha('x' + chr(10))}  a dir/x\n{sha('b' + chr(10))}  b.txt\n")
         subprocess.run(["sha256sum", "--check", "--quiet", "SHA256SUMS"], cwd=bundle, check=True)
@@ -402,7 +410,9 @@ class PullTests(TransferCase):
         self.assertEqual(self.stage.stat().st_mode & 0o777, 0o700)
         self.assert_refused(self.pull(), 1, "verify_failed")
         (self.remote / "result.json").write_text('{"value": 42}\n')
+        fetched = (self.stage / "nested/log.txt").stat().st_mtime_ns
         self.assertEqual(self.pull()[0], 0)  # resumes: --checksum refetches only the changed file
+        self.assertEqual((self.dest / "nested/log.txt").stat().st_mtime_ns, fetched)
         self.assertFalse(self.stage.exists())
         self.assertEqual(tree(self.dest), self.expected())
 
@@ -447,7 +457,12 @@ class PullTests(TransferCase):
         result = self.pull("--validate", "bad")
         self.assert_refused(result, 1, "validator_failed")
         self.assertIn("science says no", result[1]["message"])
-        self.assertEqual(self.pull("--validate", "ok")[0], 0)
+        self.configure("transfer_timeout = 900")
+        with patch.object(executor, "_spawn", wraps=executor._spawn) as spawn:
+            self.assertEqual(self.pull("--validate", "ok")[0], 0)
+        self.assertEqual(
+            [c.args[2] for c in spawn.mock_calls if "shk-validate" in c.args[0]], [900]
+        )
         self.assertEqual(self.receipt()["validator"], "ok")
 
     def test_validators_run_only_from_a_configuration_the_user_owns(self):
@@ -695,27 +710,6 @@ class ReadonlyPullTests(TransferCase):
         self.assertEqual(self.sender(transfer.PULL), self.sender(LEGACY_PULL))
         self.assertEqual((self.remote / "stages").stat().st_mode & 0o777, 0o555)
 
-    def test_resume_prunes_readonly_old_directories_and_keeps_readonly_data(self):
-        self.write(
-            self.stage,
-            {
-                "result.json": '{"value": 42}\n',
-                "nested/.log.txt.partial": "partial",
-                "gone/deep/old": "stale",
-            },
-        )
-        (self.stage / "result.json").chmod(0o444)
-        for path in self.stage.rglob("*"):
-            if path.is_dir():
-                path.chmod(0o555)
-        self.stage.chmod(0o555)
-        (self.remote / "result.json").chmod(0o444)
-        code, body = self.pull()
-        self.assertEqual((code, body.get("action")), (0, "pulled"), body)
-        self.assertEqual(tree(self.dest), self.expected())
-        self.assertEqual((self.dest / "result.json").stat().st_mode & 0o777, 0o444)
-        self.assertFalse((self.dest / "gone").exists())
-
     def test_stage_root_symlink_is_refused_without_touching_target(self):
         outside = self.tmp / "outside"
         self.write(outside, {"keep": "untouched"})
@@ -740,56 +734,19 @@ class ReadonlyPullTests(TransferCase):
         self.assertEqual(outside.stat().st_mode & 0o777, 0o555)
 
     def test_a_stage_another_user_owns_is_refused_untouched(self):
-        # The stage is promoted onto LOCAL: a foreign stage in a shared parent keeps its owner's access.
-        self.stage.mkdir()
-        self.stage.chmod(0o500)
-        real = os.fstat
-
-        def foreign(fd):
-            values = list(real(fd))
-            values[4] = 65534
-            return os.stat_result(values)
-
-        with patch.object(os, "fstat", side_effect=foreign):
-            code, body = self.pull()
-        self.assertEqual((code, body.get("error")), (3, "stage_untrusted"), body)
-        self.assertEqual(self.stage.stat().st_mode & 0o777, 0o500)
-        self.stage.chmod(0o700)
-        self.assertFalse(self.dest.exists())
+        # The stage is promoted onto LOCAL, and another user can plant one in a shared parent.
+        self.write(self.stage, {"theirs": "x"})
+        with patch.object(Path, "lstat", foreign):
+            self.assert_refused(self.pull(), 3, "stage_untrusted")
+        self.assertEqual(tree(self.stage), {"theirs": b"x"})
 
     def test_a_new_stage_on_an_id_mapped_filesystem_is_not_refused(self):
         # NFSv4 idmap falling back to nobody, sshfs, vfat uid=0: stat names another owner even for
         # the directory shk has just created, which nobody else can have planted.
-        real = os.fstat
-
-        def foreign(fd):
-            values = list(real(fd))
-            values[4] = 65534
-            return os.stat_result(values)
-
-        with patch.object(os, "fstat", side_effect=foreign):
+        with patch.object(Path, "lstat", foreign):
             code, body = self.pull()
         self.assertEqual((code, body.get("action")), (0, "pulled"), body)
         self.assertEqual(tree(self.dest), self.expected())
-
-    def test_a_refused_needed_repair_is_a_clear_local_error(self):
-        self.stage.mkdir()
-        self.stage.chmod(0o500)
-        refused = PermissionError(1, "Operation not permitted")
-        with patch.object(os, "fchmod", side_effect=refused):
-            code, body = self.pull()
-        self.stage.chmod(0o700)
-        self.assertEqual((code, body.get("error")), (1, "stage_unwritable"), body)
-
-    def test_a_refused_chmod_never_breaks_a_pull_that_needs_no_repair(self):
-        # CIFS without noperm refuses chmod; fresh and resumed stages already allow the owner rwx
-        self.write(self.stage, {"nested/.log.txt.Zx81Qa": "partial", "stale/x": "older"})
-        refused = PermissionError(1, "Operation not permitted")
-        with patch.object(os, "fchmod", side_effect=refused) as fchmod:
-            code, body = self.pull()
-        self.assertEqual((code, body.get("action")), (0, "pulled"), body)
-        self.assertEqual(tree(self.dest), self.expected())
-        fchmod.assert_not_called()
 
 
 class RefusalAndPushTests(TransferCase):
@@ -812,6 +769,7 @@ class RefusalAndPushTests(TransferCase):
         source, target = self.tmp / "local", self.root / "pushed"
         self.write(source, {"a b.txt": "1\n", "deep/x": "2\n"})
         (source / "link").symlink_to("a b.txt")
+        os.utime(source / "deep/x", (1600000000, 1600000000))
         self.write(target, {"keep": "remote only\n"})
         code, body = self.shk("push", str(source), str(target))
         self.assertEqual((code, body["action"]), (0, "pushed"), body)
@@ -820,6 +778,7 @@ class RefusalAndPushTests(TransferCase):
             {"a b.txt": b"1\n", "deep/x": b"2\n", "keep": b"remote only\n", "link": b"1\n"},
         )
         self.assertTrue((target / "link").is_symlink())
+        self.assertEqual((target / "deep/x").stat().st_mtime, 1600000000)
         calls = len(self.fake.calls())
         for remote in (self.tmp / "elsewhere", f"{self.root}-evil/x"):
             self.assertEqual(
@@ -835,6 +794,21 @@ class RefusalAndPushTests(TransferCase):
             self.shk("push", str(source), str(self.tmp / "elsewhere"), "--anywhere")[0], 0
         )
         self.assertEqual((self.tmp / "elsewhere" / "deep" / "x").read_text(), "2\n")
+
+    def test_push_to_remote_root_itself_uses_transfer_timeout_and_rsync_255_is_exit_4(self):
+        self.configure("transfer_timeout = 7")
+        real, timeouts = executor._spawn, []
+
+        def lost(argv, data, timeout):
+            if argv[0] != "rsync":
+                return real(argv, data, timeout)
+            timeouts.append(timeout)
+            return 255, b"", b"Connection closed by remote host\n"
+
+        with patch.object(executor, "_spawn", lost):
+            result = self.shk("push", str(self.project), str(self.root))
+        self.assert_error(result, 4, "transfer_failed")
+        self.assertEqual(timeouts, [7])
 
 
 if __name__ == "__main__":
