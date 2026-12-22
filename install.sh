@@ -145,18 +145,10 @@ def install(home, root):
         # One atomic pointer serves the CLI and all four skill directories.
         pending = tmp / "current"
         pending.symlink_to(target.relative_to(root))
-        created = []
-        try:
-            # Other tools may have written into the shared directories during the fetch.
-            for link, dest in missing_links(home, current).items():
-                link.symlink_to(dest)
-                created.append((link, dest))
-            pending.replace(current)
-        except OSError:
-            for link, dest in created:
-                if link.is_symlink() and link.readlink() == dest:
-                    link.unlink()
-            raise
+        # Other tools may have written into the shared directories during the fetch.
+        for link, dest in missing_links(home, current).items():
+            link.symlink_to(dest)
+        pending.replace(current)
     print(f"{version}: {home}/.local/bin/shk and both skills for Codex and Claude Code")
 
 
