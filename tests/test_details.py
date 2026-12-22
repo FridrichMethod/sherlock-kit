@@ -252,6 +252,7 @@ class FailedReadTests(DetailsFlow):
         self.fake.update(sacct_rc=1)
         code, report = self.details("--task", "train-a")
         self.assertEqual((code, report["ok"], report["error"]), (1, False, "malformed_read"))
+        self.assertIn("Problem talking to the database: Connection refused", report["message"])
         self.assertEqual(
             report["hint"], "retry once after 60 s; shk doctor --remote checks the remote tools"
         )

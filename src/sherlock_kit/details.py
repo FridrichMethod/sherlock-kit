@@ -408,7 +408,8 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
             {
                 "ok": False,
                 "error": "malformed_read",
-                "message": f"details query incomplete: end={ended}, rc={codes}",
+                "message": f"details query incomplete: end={ended}, rc={codes} "
+                f"{result.stderr.strip()[-2000:]}".strip(),
                 "hint": f"retry once after 60 s; {sites.command(result.site)} doctor --remote "
                 "checks the remote tools",
                 **meta,

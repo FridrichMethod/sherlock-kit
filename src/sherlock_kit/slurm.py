@@ -172,7 +172,9 @@ def _grouped(records: list[str]) -> dict[str, list[str]]:
     return grouped
 
 
-def parse_read(stdout: str, tools: Iterable[str], site: sites.Site = sites.SHERLOCK) -> Read:
+def parse_read(
+    stdout: str, tools: Iterable[str], site: sites.Site = sites.SHERLOCK, stderr: str = ""
+) -> Read:
     """A query.sh reply; complete only with SHK_END and SHK_RC 0 from every tool (else exit 1)."""
     records: dict[str, list[str]] = {
         "SHK_Q": [],
@@ -194,7 +196,8 @@ def parse_read(stdout: str, tools: Iterable[str], site: sites.Site = sites.SHERL
         raise ShkError(
             EXIT_LOCAL,
             "malformed_read",
-            f"query incomplete: end={'SHK_END' in facts}, rc={codes}",
+            f"query incomplete: end={'SHK_END' in facts}, rc={codes} "
+            f"{stderr.strip()[-2000:]}".strip(),
             hint=f"retry once after 60 s; {sites.command(site)} doctor --remote checks the "
             "remote tools",
         )
@@ -807,7 +810,7 @@ def _cadence(ctx: Context) -> dict[str, str]:
 def _read(ctx: Context, query: list[str], tools: tuple[str, ...]) -> tuple[Read, dict[str, Any]]:
     """Run query.sh once: the parsed reply and the fields every read prints."""
     result = executors.check(executors.run_program(ctx.executor(), "query", query), "query")
-    read = parse_read(result.stdout, tools, result.site)
+    read = parse_read(result.stdout, tools, result.site, result.stderr)
     meta = {
         "executor": ctx.executor().kind,
         **sites.reply_fields(result.site),
@@ -845,8 +848,9 @@ def _mutate(
     leave the outcome unknown, whatever the client's message says.
     """
     result = executors.run_program(ctx.executor(), program, args, stdin=stdin, mutation=True)
+    stderr = result.stderr.strip()[-2000:]
     if result.status == "unknown":
-        return Reply("unknown", "no reply", [])
+        return Reply("unknown", f"no reply: {stderr}" if stderr else "no reply", [])
     lines = executors.records(executors.check(result, program).stdout)
     known = (*REFUSALS, *done, "SHK_UNPARSED")
     markers = [line.partition(" ") for line in lines if line.partition(" ")[0] in known]
@@ -858,7 +862,7 @@ def _mutate(
         line.removeprefix("SHK_ERR|") for line in lines if line.startswith("SHK_ERR|")
     ).strip()
     if marker in REFUSALS:
-        raise _refusal(program, marker, value, errors, result.site)
+        raise _refusal(program, marker, value, errors or stderr, result.site)
     if marker == "SHK_UNPARSED":
         evidence = " ".join(part for part in (value, errors[-2000:]) if part)
         detail = f"{program} outcome not confirmed" + (f": {evidence}" if evidence else "")

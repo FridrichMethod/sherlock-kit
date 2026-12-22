@@ -797,6 +797,15 @@ class CannedReplyFlows(Flow):
             ),
         )
 
+    def test_a_lost_mutation_reply_keeps_the_error_text_of_ssh(self):
+        lost = "mux_client_request_session: session request failed: Session open refused by peer"
+        for stderr, detail in ((f"{lost}\n", f"no reply: {lost}"), ("", "no reply")):
+            result = executor.Result("unknown", stderr=stderr)
+            with self.subTest(stderr=stderr), patch.object(executor, "run_program") as run:
+                run.return_value = result
+                code, out = self.shk("cancel", "--task", "train-a")
+                self.assertEqual((code, out["action"], out["detail"]), (5, "unknown", detail))
+
     def test_a_name_with_only_unreadable_rows_is_never_new(self):
         name = spec.job_name("demo", "default", "train-a")
         hetjob = [
@@ -828,6 +837,41 @@ class CannedReplyFlows(Flow):
                 code, out = self.shk(*argv)
                 self.assertEqual((code, out["error"], self.replies), (1, "malformed_read", []))
                 self.assertIn(name, out["message"])
+
+
+class FailedToolFlows(Flow):
+    """A Slurm client or a remote step that fails ends the command, with its own error text."""
+
+    ERROR = "slurm_load_jobs error: Unable to contact slurm controller"
+
+    def broken(self, tool, condition="true"):
+        """Put a tool in front of the fake that fails where the sh condition on "$@" holds."""
+        directory = self.tmp / "broken"
+        directory.mkdir(exist_ok=True)
+        real = shlex.quote(shutil.which(tool))
+        (directory / tool).write_text(
+            f'#!/bin/sh\n{condition} || exec {real} "$@"\necho "{self.ERROR}" >&2\nexit 1\n'
+        )
+        (directory / tool).chmod(0o755)
+        self.knobs(PATH=f"{directory}{os.pathsep}{os.environ['PATH']}")
+
+    def test_a_refusal_names_its_cause(self):
+        self.remote.write_text("a file where the run directories should be\n")
+        code, out = self.submit()
+        self.assertEqual((code, out["error"]), (3, "remote_refused"))
+        self.assertRegex(out["message"], r"\Asubmit: SHK_REFUSED mkdir mkdir: .+")
+        self.broken("squeue")
+        code, out = self.shk("cancel", "--task", "train-a")
+        self.assertEqual((code, out["message"]), (3, f"cancel: SHK_REFUSED squeue {self.ERROR}"))
+
+    def test_an_incomplete_read_names_its_cause(self):
+        self.broken("squeue")
+        code, out = self.shk("status", "--task", "train-a")
+        self.assertEqual((code, out["error"]), (1, "malformed_read"))
+        self.assertEqual(
+            out["message"],
+            f"query incomplete: end=True, rc={{'squeue': '1', 'sacct': '0'}} {self.ERROR}",
+        )
 
 
 class SshFlow(Flow):
