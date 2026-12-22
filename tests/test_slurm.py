@@ -275,7 +275,6 @@ class ResolveTests(unittest.TestCase):
             # Pending, requeued and unknown states are not running yet: the name stays owned.
             ("live", "pending"): (
                 "PENDING",
-                "REQUEUED",
                 "REQUEUE_HOLD",
                 "REQUEUE_FED",
                 "SPECIAL_EXIT",
@@ -296,6 +295,21 @@ class ResolveTests(unittest.TestCase):
                             (result["state"], tasks[kind], tasks["by_state"]),
                             (expected, 1, {state: 1}),
                         )
+
+    def test_a_requeued_row_is_pending_in_squeue_and_an_ended_attempt_in_accounting(self):
+        row = a("100", "REQUEUED")
+        for queue, state, kind in (
+            ([q("100", "REQUEUED")], "live", "pending"),
+            ([], "failed", "failed"),
+        ):
+            with self.subTest(queue=queue):
+                result = resolve(queue, [row])
+                tasks = result["current"]["tasks"]
+                self.assertEqual(
+                    (result["state"], tasks[kind], tasks["by_state"]), (state, 1, {"REQUEUED": 1})
+                )
+        array = resolve(acct=[a("300_0"), a("300_1"), a("300_2", "REQUEUED")])
+        self.assertEqual((array["state"], array["current"]["tasks"]["failed"]), ("failed", 1))
 
     def test_newest_job_is_current_and_older_jobs_are_history(self):
         result = resolve(acct=[a("100", "FAILED", exit_code="1:0"), a("200")])

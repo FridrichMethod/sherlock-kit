@@ -417,7 +417,12 @@ def _deciding_rows(rows: list[Row]) -> tuple[dict[int, Row], dict[int, Row], dic
 def _task_summary(
     deciding: dict[int, Row], restarts: dict[int, set[int]], count: int | None
 ) -> dict[str, Any]:
-    kinds = Counter(_kind(row.state) for row in deciding.values())
+    # squeue -t all, read first, lists every job that still exists: a REQUEUED sacct row that
+    # decides is the last attempt of a job that has ended.
+    kinds = Counter(
+        "failed" if row.from_acct and row.state == "REQUEUED" else _kind(row.state)
+        for row in deciding.values()
+    )
     gaps = [index for index, seen in sorted(restarts.items()) if seen != set(range(max(seen) + 1))]
     return {
         "count": count,

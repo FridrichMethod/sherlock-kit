@@ -806,6 +806,16 @@ class CannedReplyFlows(Flow):
                 code, out = self.shk("cancel", "--task", "train-a")
                 self.assertEqual((code, out["action"], out["detail"]), (5, "unknown", detail))
 
+    def test_a_name_cancelled_while_it_was_requeued_can_be_submitted_again(self):
+        """Slurm writes no row for that cancel: once squeue forgets the job, REQUEUED is all."""
+        name = spec.job_name("demo", "default", "train-a")
+        row = f"SHK_A|500|REQUEUED|owners|914|1|cpu=1|2026-10-10T12:00:00|0|0:0|{name}"
+        read = f"SHK_USER u\n{row}\nSHK_RC squeue 0\nSHK_RC sacct 0\nSHK_END\n"
+        self.replies[:] = [read, read, "SHK_SUBMITTED 501\n"]
+        self.assertEqual(self.entry()["state"], "failed")
+        code, out = self.submit("--resubmit", "cancelled by mistake")
+        self.assertEqual((code, out["action"], out["state_before"]), (0, "submitted", "failed"))
+
     def test_a_name_with_only_unreadable_rows_is_never_new(self):
         name = spec.job_name("demo", "default", "train-a")
         hetjob = [
