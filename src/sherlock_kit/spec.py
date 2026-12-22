@@ -48,8 +48,8 @@ CLOCK_TIME = re.compile(r"([0-9]+):([0-5][0-9]):([0-5][0-9])")
 ARRAY = re.compile(r"([0-9]+)(?:%([0-9]+))?")
 JOB_ID = re.compile(r"[1-9][0-9]*(?:_[0-9]+)?")  # one --after-ok value: N or N_TASK
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")  # no ",": it rides in --export
-# #SBATCH options that shk sets on the command line, that sbatch refuses beside those, or that
-# would bypass the profile.
+# #SBATCH options that shk sets on the command line, that sbatch refuses beside those, that would
+# bypass the profile, or that keep sbatch from returning before the job ends (--wait).
 DENIED_LONG = (
     "account",
     "exclude",
@@ -63,10 +63,11 @@ DENIED_LONG = (
     "begin",
     "job-name",
     "hold",
+    "wait",
 )
 COMMENT = "comment"  # shk owns Slurm Comment only when --submission-token sets it
-DENIED_SHORT = "AxGpadbJH"  # -b is --begin
-FLAGS_WITHOUT_VALUE = "hOQsuvVW"  # sbatch short flags that may be bundled before another one
+DENIED_SHORT = "AxGpadbJHW"  # -b is --begin
+FLAGS_WITHOUT_VALUE = "hOQsuvV"  # sbatch short flags that may be bundled before another one
 HETJOB_SEPARATORS = ("hetjob", "packjob")  # Slurm reports components as N+k: one name, many jobs
 
 
@@ -247,15 +248,17 @@ def read_script(path: str, owns_comment: bool = False, site: sites.Site = sites.
     owned = (*DENIED_LONG, COMMENT) if owns_comment else DENIED_LONG
     refused = [word for word in directives(data) if denied(word, owned)]
     if refused:
+        shk = sites.command(site)
         account = "the account comes from the project configuration; " if site.account else ""
         raise ShkError(
             EXIT_REFUSED,
             "sbatch_directive",
             f"{path}: #SBATCH {' '.join(refused)} is reserved to shk",
-            hint=f"remove it from the script; the {sites.command(site)} submit command line has "
+            hint=f"remove it from the script; the {shk} submit command line has "
             "options for partition, CPUs, memory, GPUs (--gpus), array, dependencies (--after-ok, "
             f"--after-corr) and hold, and shk sets the job name; {account}exclude and begin are "
-            "not supported (--submission-token sets Comment; heterogeneous jobs are not supported)",
+            f"not supported; {shk} wait replaces --wait (--submission-token sets Comment; "
+            "heterogeneous jobs are not supported)",
         )
     return data
 
