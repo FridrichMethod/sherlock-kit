@@ -202,12 +202,14 @@ class FrameTests(TempCase):
         with self.assertRaises(ShkError) as caught:
             ctx.require("project")
         self.assertEqual((caught.exception.code, caught.exception.token), (1, "config_required"))
+        self.assertIn(f"sherlock-kit.toml in {self.tmp}: missing", caught.exception.message)
         (self.tmp / "sherlock-kit.toml").write_text('project = "p"\n')
         ctx = self.context()
         self.assertEqual(ctx.require("project").project, "p")
         with self.assertRaises(ShkError) as caught:
             ctx.require("project", "remote_root")
         self.assertIn("remote_root", caught.exception.message)
+        self.assertIn("the top level of sherlock-kit.toml", caught.exception.hint)
         self.assertIs(ctx.executor(), ctx.executor())
         self.assertEqual(
             (ctx.executor().host, ctx.data_executor().host), ("sherlock-plain", "sherlock-dtn")
