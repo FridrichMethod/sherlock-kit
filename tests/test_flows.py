@@ -349,7 +349,7 @@ class SubmitFlows(Flow):
             f"--task c --campaign default (not before {NEXT})",
         )
         self.assertEqual((self.entry("c")["state"], self.entry("c")["spec_files"]), ("live", 1))
-        self.config(command_timeout=3)
+        self.config(command_timeout=10)  # includes the start of the fakes on a busy machine
         self.knobs(FAKE_SBATCH_UNPARSED="", FAKE_SBATCH_HANG="30", FAKE_SBATCH_CLUSTER="sherlock")
         code, out = self.submit(task="slow task")
         self.assertEqual((code, out["action"]), (5, "unknown"))
