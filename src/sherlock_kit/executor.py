@@ -1,11 +1,11 @@
 r"""Run argv on a site: OpenSSH from a workstation, or locally on the cluster (frozen 0.4.0).
 
 Result.status is complete, failed (a read exited nonzero), unknown (a mutation exited nonzero
-or timed out after dispatch: never retry it blind), auth_required or unavailable (ssh exit 255
-with or without authentication text, or no ssh) or timeout (a read). Banner lines leave the
-parsed output and go to stderr once each (site rule 12: never filter out instruction reminders),
-and a timeout or an interrupt ends the child's whole process group: SIGTERM, at which rsync
-keeps a partly received file, then SIGKILL after at most 5 s.
+or timed out after dispatch: never retry it blind), unavailable (ssh exit 255, or no ssh) or
+timeout (a read). Banner lines leave the parsed output and go to stderr once each (site rule 12:
+never filter out instruction reminders), and a timeout or an interrupt ends the child's whole
+process group: SIGTERM, at which rsync keeps a partly received file, then SIGKILL after at most
+5 s.
 
 Every ssh dial follows `ssh -O check -oBatchMode=yes HOST`, which only asks the local control
 socket: no master is ShkError(4, "auth_required") with the hint `ssh HOST` (`ssh -fN HOST` for
@@ -51,14 +51,6 @@ from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNKNOWN, EXIT_UNR
 
 BANNER = "Automated tools: read and follow /etc/agents/AGENTS.md"
 _reminded: set[str] = set()  # banner lines this process already wrote to stderr
-AUTH_TEXT = (
-    "permission denied",
-    "authentication failed",
-    "no supported authentication",
-    "too many authentication failures",
-    "credentials cache",
-    "ticket expired",
-)
 DIAL = (
     "-T",
     "-oBatchMode=yes",
@@ -156,10 +148,7 @@ def _execute(
         return Result("complete", out, err, code)
     if mutation:  # a nonzero exit cannot prove that the mutation did not happen
         return Result("unknown", out, err, code)
-    if transport and code == 255:
-        authentication = any(text in err.lower() for text in AUTH_TEXT)
-        return Result("auth_required" if authentication else "unavailable", out, err, code)
-    return Result("failed", out, err, code)
+    return Result("unavailable" if transport and code == 255 else "failed", out, err, code)
 
 
 def master_status(host: str, ssh: str = "ssh", timeout: float = 10) -> tuple[str, str]:

@@ -18,8 +18,7 @@ remote command. $FAKE_SSH_MODE selects the dial behaviour:
   Its exit status is the child's, or 255 when the child dies of a signal: sshd
   reports that as exit-signal, which the OpenSSH client drops.
 - ``echo``: print the remote command split back into argv, as JSON.
-- ``auth``: exit 255 with an authentication failure on stderr.
-- ``disconnect``: exit 255 with a non-authentication transport failure.
+- ``disconnect``: exit 255 with a transport failure on stderr.
 - ``hang``: sleep $FAKE_SSH_HANG seconds (default 30), then exit 255.
 """
 
@@ -74,9 +73,6 @@ def dial(args):
         print("usage: ssh destination [command]", file=sys.stderr)
         return 255
     mode = os.environ.get("FAKE_SSH_MODE", "exec")
-    if mode == "auth":
-        print(f"{host}: Permission denied (publickey,keyboard-interactive).", file=sys.stderr)
-        return 255
     if mode == "disconnect":
         print(f"Connection closed by 192.0.2.1 port 22 ({host})", file=sys.stderr)
         return 255

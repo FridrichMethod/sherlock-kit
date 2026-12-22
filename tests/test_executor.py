@@ -137,7 +137,6 @@ class SshExecutorTests(unittest.TestCase):
 
     def test_status_mapping(self):
         cases = [
-            ("auth", False, "auth_required"),
             ("disconnect", False, "unavailable"),
             ("disconnect", True, "unknown"),
             ("hang", False, "timeout"),
@@ -152,8 +151,10 @@ class SshExecutorTests(unittest.TestCase):
         self.knobs(FAKE_SSH_MODE="exec")
         failed = self.ssh.run(["sh", "-c", "echo boom >&2; exit 3"])
         self.assertEqual((failed.status, failed.returncode, failed.stderr), ("failed", 3, "boom\n"))
+        denied = "echo 'find: x: Permission denied' >&2; exit 255"  # the remote program's own text
+        self.assertEqual(self.ssh.run(["sh", "-c", denied]).status, "unavailable")
         dials = [call for call in self.fake.calls() if "-O" not in call]
-        self.assertEqual(len(dials), len(cases) + 1)
+        self.assertEqual(len(dials), len(cases) + 2)
 
     def test_stdin_and_run_program(self):
         self.knobs(FAKE_SSH_MODE="exec")
@@ -329,7 +330,6 @@ class LocalExecutorTests(unittest.TestCase):
         result = executor.Result
         self.assertEqual(executor.check(result("complete", "x"), "read").stdout, "x")
         for status, code in (
-            ("auth_required", 4),
             ("unavailable", 4),
             ("timeout", 4),
             ("unknown", 5),
@@ -344,10 +344,8 @@ class SherlockTextTests(unittest.TestCase):
     """Sherlock's texts of the messages that name the site or an shk command, byte for byte."""
 
     def test_check_texts(self):
-        unreachable = ("query: Sherlock unreachable. tail", "run shk doctor")
         cases = {
-            "auth_required": (4, *unreachable),
-            "unavailable": (4, *unreachable),
+            "unavailable": (4, "query: Sherlock unreachable. tail", "run shk doctor"),
             "timeout": (
                 4,
                 "query: no complete reply within the timeout. tail",
@@ -440,9 +438,8 @@ class SiteTransportTests(unittest.TestCase):
         )
 
     def test_marlowe_texts(self):
-        unreachable = ("query: Marlowe unreachable. tail", "run shk --site marlowe doctor")
         cases = {
-            "unavailable": (4, *unreachable),
+            "unavailable": (4, "query: Marlowe unreachable. tail", "run shk --site marlowe doctor"),
             "timeout": (
                 4,
                 "query: no complete reply within the timeout. tail",

@@ -257,9 +257,9 @@ class FailureTests(ExecCase):
         self.assertEqual(self.dials(), [])
 
     def test_an_ssh_failure_is_its_own_255(self):
-        done = self.ssh("--", "true", FAKE_SSH_MODE="auth")
+        done = self.ssh("--", "true", FAKE_SSH_MODE="disconnect")
         self.assertEqual((done.returncode, done.stdout), (255, ""), done.stderr)
-        self.assertIn("Permission denied", done.stderr)
+        self.assertIn("Connection closed", done.stderr)
 
 
 class TimeoutTests(ExecCase):
