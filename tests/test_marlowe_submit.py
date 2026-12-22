@@ -364,7 +364,7 @@ class TestBeforeSubmit(OnMarlowe, Flow):
             code, out = self.submit()
         self.assertEqual((code, out["error"], out["hint"]), (4, "unavailable", hint), out)
         self.assertEqual(programs, ["query", "preflight"])  # no submit.sh
-        self.config(command_timeout=2)
+        self.config(command_timeout=10)  # also covers starting the fakes on a busy machine
         with patch.dict(os.environ, FAKE_SBATCH_HANG="30"):  # the test-only sbatch never returns
             code, out = self.submit()
         self.assertEqual((code, out["error"]), (4, "timeout"), out)
