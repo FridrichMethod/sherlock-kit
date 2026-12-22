@@ -23,7 +23,7 @@ import sherlock_kit
 from sherlock_kit import cli, executor
 from sherlock_kit.errors import Outcome, ShkError
 
-CHECK = ["-O", "check", "-oBatchMode=yes"]
+CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false"]
 VERSION = (
     r"sherlock-kit 0\.17\.0 \((git [0-9a-f]+|editable .+|submodule .+|source .+|unknown)\)\n\Z"
 )

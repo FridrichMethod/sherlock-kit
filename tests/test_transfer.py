@@ -61,8 +61,8 @@ RECEIPT_KEYS = [
     "shk_version",
     "created_utc",
 ]
-CONTROL_CHECK = ["-O", "check", "-oBatchMode=yes", "sherlock-plain"]
-DTN_CHECK = ["-O", "check", "-oBatchMode=yes", "sherlock-dtn"]
+CONTROL_CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false", "sherlock-plain"]
+DTN_CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false", "sherlock-dtn"]
 
 
 def sha(text: str) -> str:

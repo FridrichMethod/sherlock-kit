@@ -7,13 +7,13 @@ never filter out instruction reminders), and a timeout or an interrupt ends the 
 process group: SIGTERM, at which rsync keeps a partly received file, then SIGKILL after at most
 5 s.
 
-Every ssh dial follows `ssh -O check -oBatchMode=yes HOST`, which only asks the local control
-socket: no master is ShkError(4, "auth_required") with the hint `ssh HOST` (`ssh -fN HOST` for
-a data host other than the control host), a client config without a usable ControlPath is
-ShkError(4, "unavailable") with a ~/.ssh/config hint, and -oProxyCommand=false makes a master
-lost after the check fail instead of logging in. An ssh run sends ONE shlex-joined remote
-command; command(argv) of either executor is the local argv of such a run (for ssh after the
-preflight), which `shk exec` starts with inherited streams.
+Every ssh dial follows `ssh -O check -oBatchMode=yes -oProxyCommand=false HOST`, which only asks
+the local control socket: no master is ShkError(4, "auth_required") with the hint `ssh HOST`
+(`ssh -fN HOST` for a data host other than the control host), a client config without a usable
+ControlPath is ShkError(4, "unavailable") with a ~/.ssh/config hint, and -oProxyCommand=false on
+the dial makes a master lost after the check fail instead of logging in. An ssh run sends ONE
+shlex-joined remote command; command(argv) of either executor is the local argv of such a run
+(for ssh after the preflight), which `shk exec` starts with inherited streams.
 
 Each executor knows its site (sites.Site, Sherlock by default). run_program() sends
 ["sh", "-c", <program>, "shk-NAME", *args] for a site whose Slurm clients are on the login PATH
@@ -153,12 +153,14 @@ def _execute(
 def master_status(host: str, ssh: str = "ssh", timeout: float = 10) -> tuple[str, str]:
     """(state, detail) from the local control socket, never a dial; logging in cures only "none".
 
+    -oProxyCommand=false is what keeps it from dialing: `ssh -O check` goes on to a fresh
+    connection when a master accepts the check but does not answer it.
     The state is running, none, not_configured (no usable ControlPath), ssh_missing,
     inaccessible (local permission denial), timeout or unavailable (another check failure).
     """
     try:
         done = subprocess.run(
-            [ssh, "-O", "check", "-oBatchMode=yes", host],
+            [ssh, "-O", "check", "-oBatchMode=yes", "-oProxyCommand=false", host],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=timeout,
@@ -369,8 +371,10 @@ def check(result: Result, action: str) -> Result:
             EXIT_UNREACHABLE,
             "timeout",
             f"{action}: no complete reply within the timeout. {tail}".strip(),
-            hint=f"run {shk} doctor, then retry once after a minute; if it times out again, raise "
-            "command_timeout in the project config",
+            hint=f"run {shk} doctor --remote; if that times out too, the connection behind the "
+            "master is dead: ask the user to close it with ssh -O exit HOST and to open it again; "
+            "if doctor --remote answers, retry once after a minute, then raise command_timeout in "
+            "the project config",
         )
     raise ShkError(
         EXIT_UNREACHABLE,

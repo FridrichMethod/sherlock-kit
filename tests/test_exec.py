@@ -51,7 +51,7 @@ ARGS = [
 WRAPPER = ["sh", "-c", 'timeout "$@"; exit', "shk-exec", "--kill-after=10s", "120s"]  # over ssh
 LOCAL_WRAPPER = ["timeout", "--kill-after=10s", "120s"]  # the local executor's bare timeout
 PREFIX = [option.format(1) for option in executor.DIAL]  # connect_timeout = 1
-CHECK = ["-O", "check", "-oBatchMode=yes"]
+CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false"]
 SLURM = sites.MARLOWE.slurm
 PRELUDE = executor.program_text("site-env") + 'exec "$@"\n'
 

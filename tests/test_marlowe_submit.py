@@ -369,7 +369,7 @@ class TestBeforeSubmit(OnMarlowe, Flow):
         with patch.dict(os.environ, FAKE_SBATCH_HANG="30"):  # the test-only sbatch never returns
             code, out = self.submit()
         self.assertEqual((code, out["error"]), (4, "timeout"), out)
-        self.assertTrue(out["hint"].startswith(f"{hint}, then retry once after a minute; "), out)
+        self.assertTrue(out["hint"].startswith(f"{hint} --remote; "), out)
         tested, submitted = self.sbatch_calls()
         self.assertEqual((len(tested), submitted), (1, []))
         self.assertEqual(self.slurm.state()["jobs"], [])

@@ -217,8 +217,8 @@ class HermeticSuite(unittest.TestCase):
         self.assertEqual(
             hits,
             [
-                "ssh -O check -oBatchMode=yes shk-test.invalid",
-                "ssh -O check -oBatchMode=yes shk-test-dtn.invalid",
+                "ssh -O check -oBatchMode=yes -oProxyCommand=false shk-test.invalid",
+                "ssh -O check -oBatchMode=yes -oProxyCommand=false shk-test-dtn.invalid",
             ],
         )
 
