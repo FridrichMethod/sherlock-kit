@@ -1069,7 +1069,9 @@ def _selection(args: argparse.Namespace, ctx: Context) -> list[Selected]:
         )
     for task, campaign, given in zip(tasks, campaigns, run_dirs, strict=True):
         config, name = ctx.require("project"), _task_name(ctx, campaign, task)
-        run_dir = spec.run_directory(given, config, name) if given or config.remote_root else None
+        run_dir = None
+        if given is not None or config.remote_root:
+            run_dir = spec.run_directory(given, config, name)
         selected.append(Selected(name, run_dir, {"campaign": campaign, "task": task}))
     return selected
 
