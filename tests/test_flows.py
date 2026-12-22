@@ -659,6 +659,29 @@ class StatusCancelOccupancyFlows(Flow):
         code, refused = self.shk("status", "--task", "old", "--since", "32")
         self.assertEqual((code, refused["error"]), (1, "spec_invalid"))
 
+    def test_a_rerun_after_the_job_id_counter_wraps_is_the_current_job(self):
+        def counter(value):
+            state = self.slurm.state()
+            for job in state["jobs"]:
+                job["submit"] -= 3600
+            self.slurm.path.write_text(json.dumps({**state, "next": value}))
+
+        counter(67043327)
+        self.slurm.set(int(self.submit()[1]["job_id"]), "FAILED")
+        counter(5)
+        rerun = int(self.submit("--array", "3", "--resubmit", "fixed the input")[1]["job_id"])
+        self.slurm.set(rerun, "COMPLETED", "COMPLETED")
+        entry = self.entry()
+        self.assertEqual((entry["state"], entry["current"]["job_id"]), ("live", "5"))
+        self.assertEqual(entry["current"]["array"], {"count": 3, "count_known": True})
+        self.slurm.set(rerun, None, None, "COMPLETED")
+        entry = self.entry()
+        self.assertEqual((entry["state"], entry["current"]["job_id"]), ("done", "5"))
+        self.assertEqual(
+            [(job["job_id"], job["state"]) for job in entry["history"]], [("67043327", "failed")]
+        )
+        self.assertIn("is done (newest job 5)", self.submit()[1]["message"])
+
     def test_stale_spec_files_submit_like_new_and_anomalies_exit_6(self):
         self.shk_dir("old").mkdir(parents=True)
         name = spec.job_name("demo", "default", "old")

@@ -445,6 +445,20 @@ class ArrayCountTests(DetailsFlow):
         self.assertFalse(current["cost"]["final"])
         self.assertTrue(report["details"]["complete"])
 
+    def test_the_newest_spec_file_by_time_gives_the_array_count(self):
+        self.shk_dir().mkdir(parents=True)
+        specs = (("67043327", "null", 1_000), ("5", '{"count":4,"throttle":null}', 2_000))
+        for job, array, written in specs:  # the job id counter wrapped between the two
+            path = self.shk_dir() / f"{NAME}.{job}.json"
+            path.write_text(f'{{"resources":{{"array":{array}}}}}\n')
+            os.utime(path, (written, written))
+        self.canned(accounting=[account("5_0", "5", "COMPLETED")])
+        code, report = self.details("--task", "train-a")
+        entry = report["names"][0]
+        self.assertEqual((code, entry["state"], entry["spec_files"]), (0, "failed", 2))
+        self.assertEqual(entry["current"]["array"], {"count": 4, "count_known": True})
+        self.assertEqual(entry["current"]["tasks"]["missing"], 3)
+
 
 class EntryEvidenceTests(DetailsFlow):
     """One entry's partial evidence does not withdraw another entry's final cost."""

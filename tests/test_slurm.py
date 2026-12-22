@@ -44,9 +44,10 @@ def a(
     exit_code="0:0",
     partition="normal",
     name=N,
+    submitted="2026-10-10T12:00:00",
 ):
     return (
-        f"{job}|{state}|{partition}|{elapsed}|{cpus}|{tres}|2026-10-10T12:00:00|{restart}"
+        f"{job}|{state}|{partition}|{elapsed}|{cpus}|{tres}|{submitted}|{restart}"
         f"|{exit_code}|{name}"
     )
 
@@ -308,6 +309,15 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(
             (both["state"], both["current"]["anomalies"]), ("live", ["duplicate_live"])
         )
+
+    def test_the_newest_submission_is_current_after_the_job_id_counter_wraps(self):
+        old = a("67043327", "FAILED", exit_code="1:0")
+        rerun = a("5", submitted="2026-10-11T12:00:00")
+        result = resolve(acct=[rerun, old])
+        self.assertEqual((result["state"], result["current"]["job_id"]), ("done", "5"))
+        self.assertEqual([job["job_id"] for job in result["history"]], ["67043327"])
+        queued = resolve([q("5")], [old])  # accounting has no row of it yet
+        self.assertEqual((queued["state"], queued["current"]["job_id"]), ("live", "5"))
 
     def test_arrays_throttle_aggregates_and_counts(self):
         live = current(

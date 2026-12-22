@@ -548,7 +548,8 @@ def resolve_name(
 ) -> dict[str, Any]:
     """Pure: one name's rows give {state, current, history, spec_files}.
 
-    The largest base id is the current attempt, and any live job makes the name live.
+    The latest submission is the current attempt (ids wrap at MaxJobId), and a job that has no
+    sacct row yet is the latest; any live job makes the name live.
     Without invariants (a legacy name) duplicate_live and unknown_partition do not apply.
     current.ran_on appears only when newest_spec is the current job's and froze a partition set.
     The anomalies read the site's partition table.
@@ -563,7 +564,7 @@ def resolve_name(
     for base, found in sorted(jobs.items()):
         known = newest_spec.task_count if newest_spec and newest_spec.job_id == base else None
         summaries[base] = _job(found, known)
-    base = max(summaries)
+    base = max(summaries, key=lambda job: (summaries[job].submitted or "9999", job))
     newest = summaries[base]
     live = [job for job in summaries.values() if job.state == "live"]
     in_set = (
