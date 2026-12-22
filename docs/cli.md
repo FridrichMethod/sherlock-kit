@@ -1646,9 +1646,8 @@ remotely.
 `push` rsyncs LOCAL/ through the DTN into an absolute REMOTE under
 `remote_root` (`--anywhere` lifts that) and never deletes.
 
-- Pushed files keep their local modification times (`rsync -t`, so a re-push
-  skips unchanged files instead of rewriting them); inputs that are old
-  locally can therefore be purge-eligible on scratch soon after a push.
+- Pushed files keep their local modification times (`rsync -t`), so a re-push
+  skips unchanged files instead of rewriting them.
 - REMOTE's parent must already exist. Create a missing one first, for example
   `shk exec -- mkdir -p /scratch/users/USER/demo`.
 - Symlinks are sent as links, not as the files they point to. A link that

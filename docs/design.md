@@ -766,9 +766,7 @@ process on the executor host without a zone, which the constant
 into an absolute REMOTE under `remote_root` (unless `--anywhere`) and never
 deletes. `-t` keeps the local modification times: a re-push compares size and
 time and skips unchanged files, where rewriting them would refresh their purge
-clock on scratch, which looks like purge evasion. The cost is stated plainly:
-pushed files keep their local modification times, so inputs that are old
-locally can be purge-eligible soon after a push. With plain `--partial`, a
+clock on scratch, which looks like purge evasion. With plain `--partial`, a
 push that fails or times out can leave a truncated file under its final name,
 also where a complete older copy was: rerun the push to exit 0 before any job
 reads REMOTE.
