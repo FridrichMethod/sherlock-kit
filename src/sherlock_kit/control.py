@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from sherlock_kit import details, executor, partitions, sites, spec
-from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, Outcome, ShkError
+from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, Once, Outcome, ShkError
 
 if TYPE_CHECKING:
     from sherlock_kit.cli import Context
@@ -72,7 +72,7 @@ def register(subparsers: Subparsers) -> None:
     for command, handler in (("release", release), ("requeue", requeue)):
         parser = subparsers.add_parser(command, help=f"identity-verified {command}")
         if command == "release":
-            parser.add_argument("--job-id", required=True)
+            parser.add_argument("--job-id", action=Once, required=True)
         else:
             parser.add_argument("--self", required=True, action="store_true")
         parser.add_argument("--expect-name", required=True)
@@ -85,7 +85,9 @@ def register(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser(
         "update", help="identity-verified change of one field of a pending job or a whole array"
     )
-    parser.add_argument("--job-id", required=True, help="a job id or an ArrayJobId (N only)")
+    parser.add_argument(
+        "--job-id", action=Once, required=True, help="a job id or an ArrayJobId (N only)"
+    )
     parser.add_argument("--expect-name", required=True)
     parser.add_argument(
         "--expect-token", help="Slurm Comment to match on every record (checked only when given)"

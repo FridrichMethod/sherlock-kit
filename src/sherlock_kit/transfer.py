@@ -58,6 +58,7 @@ from sherlock_kit.errors import (
     EXIT_LOCAL,
     EXIT_REFUSED,
     EXIT_UNREACHABLE,
+    Once,
     Outcome,
     ShkError,
     nonempty,
@@ -616,6 +617,7 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     )
     back.add_argument(
         "--validate",
+        action=Once,
         metavar="NAME",
         help="first run validators.NAME from the config on the stage (treat it as read-only: "
         "whatever it writes is promoted unverified)",

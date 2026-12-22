@@ -39,6 +39,7 @@ from sherlock_kit.errors import (
     EXIT_OK,
     EXIT_REFUSED,
     EXIT_UNKNOWN,
+    Once,
     Outcome,
     ShkError,
 )
@@ -662,7 +663,7 @@ def _register_submit(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser(
         "submit", help="submit one logical task (refuses live; done or failed need --resubmit)"
     )
-    parser.add_argument("--task", required=True)
+    parser.add_argument("--task", action=Once, required=True)
     parser.add_argument("--campaign", default="default")
     parser.add_argument("--script", required=True, help="job script, at most 1 MiB")
     parser.add_argument(
@@ -790,8 +791,8 @@ def _register_status(subparsers: Subparsers) -> None:
 def _register_cancel(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser("cancel", help="scancel verified own live jobs of one task/name")
     which = parser.add_mutually_exclusive_group(required=True)
-    which.add_argument("--task", action="append")  # a list, so that cancel() sees a repetition
-    which.add_argument("--name", action="append")
+    which.add_argument("--task", action=Once)
+    which.add_argument("--name", action=Once)
     parser.add_argument("--campaign", default="default", help="with --task (default: default)")
     parser.set_defaults(handler=cancel)
 
@@ -1152,14 +1153,11 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
 
 def cancel(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk cancel`: scancel the live jobs of one name (one mutation)."""
-    given = args.task or args.name
-    if len(given) > 1:
-        raise ShkError(EXIT_LOCAL, "spec_invalid", "cancel takes one --task or --name per call")
-    if args.task:
-        name = _task_name(ctx, args.campaign, given[0])
-        selector = _task_selector(given[0], args.campaign)
+    if args.task is not None:
+        name = _task_name(ctx, args.campaign, args.task)
+        selector = _task_selector(args.task, args.campaign)
     else:
-        name = _checked_name(given[0])
+        name = _checked_name(args.name)
         selector = f"--name {name}"
     reply = _mutate(ctx, "cancel", [name], ("SHK_CANCELLED", "SHK_NONE"))
     if reply.marker == "unknown":
