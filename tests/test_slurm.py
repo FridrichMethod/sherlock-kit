@@ -309,6 +309,7 @@ class ResolveTests(unittest.TestCase):
                 self.assertEqual(
                     (result["state"], tasks[kind], tasks["by_state"]), (state, 1, {"REQUEUED": 1})
                 )
+                self.assertEqual(result["current"]["cost"]["final"], state == "failed")
         array = resolve(acct=[a("300_0"), a("300_1"), a("300_2", "REQUEUED")])
         self.assertEqual((array["state"], array["current"]["tasks"]["failed"]), ("failed", 1))
 

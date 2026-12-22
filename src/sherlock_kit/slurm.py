@@ -413,15 +413,16 @@ def _deciding_rows(rows: list[Row]) -> tuple[dict[int, Row], dict[int, Row], dic
     return deciding, accounted, restarts
 
 
+def _task_kind(row: Row) -> str:
+    # squeue -t all, read first, lists every job that still exists: a REQUEUED sacct row that
+    # decides is the last attempt of a job that has ended.
+    return "failed" if row.from_acct and row.state == "REQUEUED" else _kind(row.state)
+
+
 def _task_summary(
     deciding: dict[int, Row], restarts: dict[int, set[int]], count: int | None
 ) -> dict[str, Any]:
-    # squeue -t all, read first, lists every job that still exists: a REQUEUED sacct row that
-    # decides is the last attempt of a job that has ended.
-    kinds = Counter(
-        "failed" if row.from_acct and row.state == "REQUEUED" else _kind(row.state)
-        for row in deciding.values()
-    )
+    kinds = Counter(_task_kind(row) for row in deciding.values())
     gaps = [index for index, seen in sorted(restarts.items()) if seen != set(range(max(seen) + 1))]
     return {
         "count": count,
@@ -436,14 +437,14 @@ def _task_summary(
 
 
 def _final(deciding: dict[int, Row], accounted: dict[int, Row], count: int | None) -> bool:
-    """Whether sacct holds every task in the terminal state that decides it.
+    """Whether sacct holds every task in the ended state that decides it.
 
     Only then is the cost final: squeue can show the end before slurmdbd has the row. An
     unknown task count never proves that every task was seen.
     """
     return count is not None and all(
         index in accounted
-        and accounted[index].state in TERMINAL
+        and _task_kind(deciding[index]) in ("completed", "failed")
         and accounted[index].state == deciding[index].state
         for index in range(count)
     )
