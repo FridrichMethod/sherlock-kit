@@ -64,6 +64,21 @@ class VersionTests(TempCase):
         self.assertRegex(out, VERSION)
         self.assertEqual(sherlock_kit.__version__, "0.17.0")
 
+    def test_a_reader_that_closed_the_pipe_is_no_error(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as closed:
+            done = subprocess.run(
+                [sys.executable, "-B", "-m", "sherlock_kit", "--version"],
+                env={**os.environ, "PYTHONPATH": str(SRC)},
+                cwd=self.tmp,
+                stdout=closed,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
     def test_provenance_forms(self):
         tree = self.tmp / "tree"
         tree.mkdir()

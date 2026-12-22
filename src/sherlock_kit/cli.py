@@ -224,6 +224,9 @@ def main(
             "hint": "report this with the traceback printed on stderr",
         }
         text, code = _render(error, EXIT_LOCAL), EXIT_LOCAL
-    sys.stdout.write(text)
-    sys.stdout.flush()
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except BrokenPipeError:  # `| head` has read enough; the flush at exit must not fail again
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return code
