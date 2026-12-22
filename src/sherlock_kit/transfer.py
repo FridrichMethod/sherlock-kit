@@ -409,58 +409,6 @@ def _prune(directory: Path, files: set[str], directories: set[str], prefix: str 
             os.unlink(entry.path)
 
 
-def _writable_directories(directory: Path, parent_fd: int | None = None) -> None:
-    """Give owner rwx back to the stage directories that lack it, and touch nothing else.
-
-    An interrupted pull of a readonly source by an older shk (without --chmod=Du+rwx) leaves
-    them; an ordinary pull issues no chmod, so filesystems that refuse chmod work. The stage is
-    promoted onto LOCAL, so a directory another user owns (one planted in a shared parent) is
-    refused. Modes are otherwise left alone: rsync applies the source directory modes anyway.
-    Opening each child relative to its parent's descriptor with O_NOFOLLOW avoids chmodding a
-    symlink target; files are never opened or chmodded by this pass.
-    """
-    try:
-        fd = os.open(
-            directory if parent_fd is None else directory.name,
-            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-            dir_fd=parent_fd,
-        )
-    except OSError as error:
-        raise ShkError(
-            EXIT_REFUSED,
-            "stage_untrusted",
-            f"Cannot open private stage directory {directory}: {error}",
-        ) from None
-    try:
-        info = os.fstat(fd)
-        if info.st_uid != os.geteuid():
-            raise ShkError(
-                EXIT_REFUSED,
-                "stage_untrusted",
-                f"Private stage directory {directory} belongs to another user",
-                hint="remove it if it is yours (an id-mapped filesystem can show another owner); a new stage is not checked",
-            )
-        mode = stat.S_IMODE(info.st_mode)
-        wanted = mode | 0o700
-        if wanted != mode:
-            try:
-                os.fchmod(fd, wanted)
-            except OSError as error:
-                raise ShkError(
-                    EXIT_LOCAL,
-                    "stage_unwritable",
-                    f"Cannot restore owner access on stage directory {directory}: {error}",
-                    hint="remove the stage directory and pull again",
-                ) from None
-        with os.scandir(fd) as scan:
-            found = list(scan)
-        for entry in found:
-            if entry.is_dir(follow_symlinks=False):
-                _writable_directories(directory / entry.name, fd)
-    finally:
-        os.close(fd)
-
-
 def _prepare_stage(stage: Path, entries: dict[str, str]) -> None:
     """The private stage, keeping what an earlier attempt fetched for this manifest and nothing else.
 
@@ -470,8 +418,17 @@ def _prepare_stage(stage: Path, entries: dict[str, str]) -> None:
     try:
         stage.mkdir(mode=0o700)
     except FileExistsError:
-        # Only a stage that already existed can be planted or left readonly; a new one is ours.
-        _writable_directories(stage)
+        # Only a stage that already existed can be planted (in a shared parent), and it would be
+        # promoted onto LOCAL. shk creates the root 0700, so nobody else can plant one below it.
+        info = stage.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+            raise ShkError(
+                EXIT_REFUSED,
+                "stage_untrusted",
+                f"{stage} is not a directory of the current user",
+                hint="remove it if it is yours (an id-mapped filesystem can show another owner); "
+                "a new stage is not checked",
+            ) from None
         _prune(stage, set(entries), _parents(entries))
 
 
