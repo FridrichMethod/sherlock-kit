@@ -240,6 +240,11 @@ def _partition(job, restart, queue):
     return job["partition"]
 
 
+def _submitted(job):
+    """The submission time as Slurm prints it: in the time zone of the caller (TZ)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(job["submit"]))
+
+
 def _queue_entries(job, each):
     """(squeue %i, newest restart) per line: one per task, but the pending ones of an array that
     still has unstarted tasks are one N_[...] line, unless each (--array) is set."""
@@ -295,7 +300,13 @@ def squeue(state, options):
                 lines.append(_format_columns(job, top, options["O"]))
                 continue
             partition = _partition(job, top, queue=True)
-            values = {"i": job_id, "T": top["state"], "P": partition, "j": job["name"]}
+            values = {
+                "i": job_id,
+                "T": top["state"],
+                "P": partition,
+                "V": _submitted(job),
+                "j": job["name"],
+            }
             lines.append(_format_fields(options["o"], values))
     return "".join(line + "\n" for line in lines), "", 0
 
@@ -317,7 +328,7 @@ def _acct_rows(job, duplicates):
                 "ElapsedRaw": str(entry["elapsed"]),
                 "AllocCPUS": str(entry["cpus"] if _started(entry) else 0),
                 "AllocTRES": entry["tres"],
-                "Submit": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(job["submit"])),
+                "Submit": _submitted(job),
                 "Restarts": str(restart),
                 "ExitCode": entry["exit"],
             }

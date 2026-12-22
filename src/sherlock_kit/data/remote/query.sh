@@ -47,7 +47,8 @@ done
 # --array: otherwise squeue folds a requeued or held element into the pending N_[...] row of its
 # array, which hides its state (REQUEUE_HOLD). SLURM_BITSTR_LEN=0: otherwise Slurm cuts the task
 # expression of a pending array, which squeue splits here and sacct prints as N_[...], at 64 bytes.
-out=$(env SLURM_BITSTR_LEN=0 squeue -h --array -t all -u "$u" ${names:+"--name=$names"} -o "%i|%T|%P|%j")
+out=$(env TZ=UTC LC_ALL=C SLURM_TIME_FORMAT=standard SLURM_BITSTR_LEN=0 squeue -h --array -t all -u "$u" \
+    ${names:+"--name=$names"} -o "%i|%T|%P|%V|%j")
 rc=$?
 [ -z "$out" ] || printf "%s\n" "$out" | sed "s/^/SHK_Q|/"
 printf "SHK_RC squeue %s\n" "$rc"

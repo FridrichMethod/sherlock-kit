@@ -54,7 +54,7 @@ JOB_ID = re.compile(
     r"(?:_(?:([0-9]+)"  # N_k: one array task
     r"|\[([0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*)(?:%[0-9]+)?\]))?"  # N_[a-b,c%t]: aggregate
 )
-QUEUE_FIELDS = ("JobID", "State", "Partition", "JobName")  # query.sh squeue -o
+QUEUE_FIELDS = ("JobID", "State", "Partition", "Submit", "JobName")  # query.sh squeue -o
 ACCT_FIELDS = (
     "JobID",
     "State",
@@ -269,7 +269,7 @@ class Row:
     cpu_seconds: int
     gpu_seconds: int
     exit_code: str  # sacct only ("" for squeue rows)
-    submitted: str  # sacct only, UTC
+    submitted: str  # UTC; a requeued attempt has its own, later one
     started: str
     ended: str
     # An explicit row that shows a start: sacct AllocCPUS above 0 unless PENDING, or squeue RUNNING.
@@ -490,11 +490,11 @@ def _job(rows: list[Row], known_count: int | None) -> Job:
     else:
         state = "failed"
     exits = Counter(row.exit_code for row in accounted.values() if row.state in TERMINAL)
-    submits = [row.submitted for row in rows if row.from_acct and "T" in row.submitted]
+    submits = [row.submitted for row in rows if "T" in row.submitted]
     return Job(
         job_id=str(rows[0].base),
         state=state,
-        submitted=f"{min(submits)}Z" if submits else None,  # sacct prints UTC (TZ=UTC)
+        submitted=f"{min(submits)}Z" if submits else None,  # Slurm prints UTC (TZ=UTC)
         partition=rows[0].partition,
         array=None if single else {"count": count, "count_known": (known_count or 0) >= width},
         tasks=tasks,
@@ -562,8 +562,8 @@ def resolve_name(
     """Pure: one name's rows give {state, current, history, spec_files}.
 
     The latest submission is the current attempt (ids wrap at MaxJobId), and any live job makes
-    the name live. A job without a sacct row is too new to have one and so the latest, but a
-    CANCELLED one is the earliest: a windowed sacct never lists a job cancelled while held.
+    the name live. squeue gives the submission time too, because a windowed sacct has no row of
+    a job that is seconds old or was cancelled while held.
     Without invariants (a legacy name) duplicate_live and unknown_partition do not apply.
     current.ran_on appears only when newest_spec is the current job's and froze a partition set.
     The anomalies read the site's partition table.
@@ -578,11 +578,7 @@ def resolve_name(
     for base, found in sorted(jobs.items()):
         known = newest_spec.task_count if newest_spec and newest_spec.job_id == base else None
         summaries[base] = _job(found, known)
-    unlisted = {
-        base: "" if set(job.tasks["by_state"]) == {"CANCELLED"} else "9999"
-        for base, job in summaries.items()
-    }
-    base = max(summaries, key=lambda job: (summaries[job].submitted or unlisted[job], job))
+    base = max(summaries, key=lambda job: (summaries[job].submitted or "", job))
     newest = summaries[base]
     live = [job for job in summaries.values() if job.state == "live"]
     in_set = (
