@@ -173,6 +173,28 @@ class HomeInstallTests(unittest.TestCase):
         self.check_active(self.first)
         self.assertEqual(self.call(job, "--version"), version)
 
+    def test_patch_upgrade_of_the_interpreter_keeps_the_launcher(self):
+        self.replace_python()
+        names = ("python3", f"python3.{sys.version_info.minor}")
+        old, new = self.tmp / "keg-1", self.tmp / "keg-2"
+        old.mkdir()
+        (self.tools / "python3").rename(old / "python")
+        for name in names:
+            (self.tools / name).symlink_to(old / "python")
+        self.sync()
+        # Homebrew replaces the versioned directory and links both names again.
+        old.rename(new)
+        for name in names:
+            (self.tools / name).unlink()
+            (self.tools / name).symlink_to(new / "python")
+        self.check_active(self.first)
+
+    def test_launcher_is_independent_of_an_active_venv(self):
+        venv = self.tmp / "venv"
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", venv], check=True)
+        self.sync(PATH=f"{venv / 'bin'}:{self.env['PATH']}")
+        self.assertNotIn(str(venv), self.cli.read_text())
+
     def test_interpreter_that_needs_a_loaded_module_is_refused(self):
         self.sync()
         previous = self.cli.resolve()

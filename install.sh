@@ -73,7 +73,10 @@ def prepare(tmp, versions):
     repo, stage = tmp / "checkout", tmp / "release"
     commit = fetch(repo)
     # Preserve each job's binding even if python3 now points at another interpreter.
-    python = Path(sys._base_executable).resolve(strict=True)
+    # The pythonX.Y name also outlives a patch upgrade, which removes a Homebrew keg.
+    python = Path(sys._base_executable).absolute()
+    minor = python.with_name(f"python3.{sys.version_info.minor}")
+    python = minor if minor.exists() and minor.samefile(python) else python.resolve(strict=True)
     suffix = sha256(os.fsencode(python)).hexdigest()[:12]
     target = versions / f"{commit}-{suffix}"
     shutil.copytree(repo / PACKAGE, stage / PACKAGE)
