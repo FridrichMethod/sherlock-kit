@@ -219,7 +219,7 @@ def parse(read: Read, uid: int, keep: Any, ids: list[str]) -> tuple[dict[str, An
         job for job in ids if not any(_selected(value, [job]) for value in seen)
     ]
     report["complete"] = not (gaps or report["malformed"] or report["missing_job_ids"])
-    return report, slurm.Rows(by_name, malformed, truncated=False), gaps
+    return report, slurm.Rows(by_name, malformed), gaps
 
 
 def _jobs(stdout: str, uid: int, report: dict[str, Any]) -> set[str]:

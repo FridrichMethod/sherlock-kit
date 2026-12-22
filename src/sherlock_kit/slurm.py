@@ -89,7 +89,6 @@ RUNNING = frozenset({
     "RESIZING",
     "STOPPED",
 })
-MAX_ROWS = 50_000
 CADENCE = timedelta(seconds=60)
 SINCE_DAYS, SINCE_DAYS_ALL = 30, 7
 MAX_SINCE_DAYS = 31  # Sherlock's slurmdbd refuses wider sacct windows ("Too wide of a date range")
@@ -316,18 +315,17 @@ def _row(fields: dict[str, str]) -> Row:
 
 @dataclass(frozen=True)
 class Rows:
-    """Parsed rows by job name, malformed line counts and whether sacct was cut off."""
+    """Parsed rows by job name and malformed line counts."""
 
     by_name: dict[str, list[Row]]
     malformed: Counter[str | None]  # malformed lines per name; None when no name was readable
-    truncated: bool  # sacct printed more than MAX_ROWS rows
 
 
 def parse_rows(queue: list[str], acct: list[str], keep: Callable[[str], bool]) -> Rows:
-    """Rows of the job names keep() accepts; at most MAX_ROWS sacct rows are read."""
+    """Rows of the job names keep() accepts."""
     by_name: dict[str, list[Row]] = {}
     malformed: Counter[str | None] = Counter()
-    for fields, lines in ((QUEUE_FIELDS, queue), (ACCT_FIELDS, acct[:MAX_ROWS])):
+    for fields, lines in ((QUEUE_FIELDS, queue), (ACCT_FIELDS, acct)):
         for line in lines:
             values = line.split("|", len(fields) - 1)  # JobName is last and may contain "|"
             if len(values) != len(fields):
@@ -341,7 +339,7 @@ def parse_rows(queue: list[str], acct: list[str], keep: Callable[[str], bool]) -
                 found.append(_row(dict(zip(fields, values, strict=True))))
             except ValueError:
                 malformed[name] += 1
-    return Rows(by_name, malformed, truncated=len(acct) > MAX_ROWS)
+    return Rows(by_name, malformed)
 
 
 # ---------------------------------------------------------------- resolution (pure)
@@ -1121,7 +1119,7 @@ def _status_read(ctx: Context, since: int, selected: list[Selected], every: bool
     ]
     anomalous = any(entry["current"] and entry["current"]["anomalies"] for entry in names)
     return Outcome(
-        {**meta, "names": names, "truncated": rows.truncated},
+        {**meta, "names": names, "truncated": False},
         EXIT_ANOMALY if anomalous else EXIT_OK,
     )
 

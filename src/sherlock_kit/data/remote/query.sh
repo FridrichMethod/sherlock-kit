@@ -56,7 +56,7 @@ out=$(env TZ=UTC LC_ALL=C SLURM_TIME_FORMAT=standard SLURM_BITSTR_LEN=0 sacct -n
     ${names:+"--name=$names"} -S "now-${since}days" -E now \
     --format=JobID,State,Partition,ElapsedRaw,AllocCPUS,AllocTRES,Submit,Restarts,ExitCode,JobName%128)
 rc=$?
-[ -z "$out" ] || printf "%s\n" "$out" | head -n 50001 | sed "s/^/SHK_A|/"
+[ -z "$out" ] || printf "%s\n" "$out" | sed "s/^/SHK_A|/"
 printf "SHK_RC sacct %s\n" "$rc"
 [ "$occ" = - ] || occupancy "$occ"
 printf "SHK_END\n"

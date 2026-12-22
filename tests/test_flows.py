@@ -679,6 +679,23 @@ class StatusCancelOccupancyFlows(Flow):
             (0, [("shk.demo.t.0123456789", "live"), ("shk.other.t.0123456789", "done")]),
         )
 
+    def test_the_newest_job_is_read_after_many_older_rows(self):
+        name = spec.job_name("demo", "default", "a")
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        (tools / "sacct").write_text(
+            "#!/bin/sh\n"
+            "row='|normal|60|1|cpu=1|2026-10-09T12:00:00|0|'\n"
+            'awk -v row="$row" \'BEGIN { for (i = 1; i <= 50001; i++) print i "|COMPLETED" row'
+            ' "0:0|other" }\'\n'
+            f'echo "60000|FAILED${{row}}1:0|{name}"\n'
+        )
+        (tools / "sacct").chmod(0o755)
+        self.knobs(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
+        code, report = self.shk("status", "--all")
+        found = [(entry["name"], entry["state"]) for entry in report["names"]]
+        self.assertEqual((code, found, report["truncated"]), (0, [(name, "failed")], False))
+
     def test_jobs_outside_the_sacct_window_are_forgotten(self):
         self.slurm.add(spec.job_name("demo", "default", "old"), "COMPLETED", age_days=30.5)
         self.assertEqual(self.entry("old")["state"], "new")

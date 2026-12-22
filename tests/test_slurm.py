@@ -175,7 +175,7 @@ class ParsingTests(unittest.TestCase):
         )
         self.assertEqual(ran([q("5_[1-2]", "RUNNING")]), [False])
 
-    def test_rows_attribution_filter_and_truncation(self):
+    def test_rows_attribution_and_filter(self):
         rows = slurm.parse_rows(
             [q("5", name="odd|name"), "short"],
             [a("x1"), a("1", name="other"), a("2")],
@@ -185,12 +185,13 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(
             ([r.base for r in rows.by_name[N]], rows.by_name["odd|name"][0].state), ([2], "PENDING")
         )
-        self.assertEqual((rows.malformed[N], rows.malformed[None], rows.truncated), (1, 1, False))
-        many = [a(str(i), name="shk.foo-bar.t.0123456789") for i in range(1, slurm.MAX_ROWS + 1)]
+        self.assertEqual((rows.malformed[N], rows.malformed[None]), (1, 1))
         rows = slurm.parse_rows(
-            [], [*many, a("9", name="shk.foo.t.1")], lambda name: name.startswith("shk.foo.")
+            [],
+            [a("8", name="shk.foo-bar.t.0123456789"), a("9", name="shk.foo.t.1")],
+            lambda name: name.startswith("shk.foo."),
         )
-        self.assertEqual((rows.by_name, rows.truncated), ({}, True))
+        self.assertEqual(list(rows.by_name), ["shk.foo.t.1"])
 
     def test_occupancy_fixed_width_rows(self):
         def row(user, state, tres):
