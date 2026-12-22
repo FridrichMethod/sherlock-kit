@@ -740,6 +740,15 @@ class StatusCancelOccupancyFlows(Flow):
                 self.assertEqual((code, out["message"]), (1, "--campaign must not be empty"))
         self.assertEqual((fake.calls(), self.slurm.calls()), ([], []))
 
+    def test_cancel_refuses_a_repeated_selection_before_any_remote_call(self):
+        names = [self.submit(task=task)[1]["name"] for task in ("a", "b")]
+        before = self.slurm.calls()
+        for argv in (("--task", "a", "--task", "b"), ("--name", names[0], "--name", names[1])):
+            with self.subTest(argv=argv):
+                code, out = self.shk("cancel", *argv)
+                self.assertEqual((code, out["error"]), (1, "spec_invalid"))
+        self.assertEqual(self.slurm.calls(), before)
+
     def test_occupancy_works_without_a_config(self):
         (self.tmp / "sherlock-kit.toml").unlink()
         self.slurm.add(

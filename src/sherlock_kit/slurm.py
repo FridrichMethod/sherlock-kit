@@ -782,8 +782,8 @@ def _register_status(subparsers: Subparsers) -> None:
 def _register_cancel(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser("cancel", help="scancel verified own live jobs of one task/name")
     which = parser.add_mutually_exclusive_group(required=True)
-    which.add_argument("--task")
-    which.add_argument("--name")
+    which.add_argument("--task", action="append")  # a list, so that cancel() sees a repetition
+    which.add_argument("--name", action="append")
     parser.add_argument("--campaign", default="default", help="with --task (default: default)")
     parser.set_defaults(handler=cancel)
 
@@ -1141,11 +1141,14 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
 
 def cancel(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk cancel`: scancel the live jobs of one name (one mutation)."""
-    if args.task is not None:
-        name = _task_name(ctx, args.campaign, args.task)
-        selector = _task_selector(args.task, args.campaign)
+    given = args.task or args.name
+    if len(given) > 1:
+        raise ShkError(EXIT_LOCAL, "spec_invalid", "cancel takes one --task or --name per call")
+    if args.task:
+        name = _task_name(ctx, args.campaign, given[0])
+        selector = _task_selector(given[0], args.campaign)
     else:
-        name = _checked_name(args.name)
+        name = _checked_name(given[0])
         selector = f"--name {name}"
     reply = _mutate(ctx, "cancel", [name], ("SHK_CANCELLED", "SHK_NONE"))
     if reply.marker == "unknown":
