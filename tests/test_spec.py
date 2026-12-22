@@ -350,6 +350,12 @@ class ProfileAndArgvTests(Case):
         owners_array = self.build(array="2", partition="owners").argv
         self.assertFalse(any(option.startswith("--dependency") for option in owners_array))
 
+    def test_several_gpus_for_one_task_are_asked_on_one_node(self):
+        single = self.build(partition="owners", gpus=1).argv
+        several = self.build(partition="owners", gpus=4).argv
+        count = single.index("-G") + 1
+        self.assertEqual(several, [*single[:count], "4", "--nodes=1", *single[count + 1 :]])
+
     def test_hold_needs_a_submission_token_that_the_job_sees(self):
         # release compares Slurm Comment with --expect-token: a hold without a token is a dead end
         error = self.refused(1, "spec_invalid", hold=True)

@@ -394,6 +394,8 @@ def sbatch_argv(
     A submission token reaches the job as SHK_SUBMISSION_TOKEN and Slurm Comment; both it and
     --hold come last, so the argv without them is the 0.4.0 one. An account (a site with an
     account rule) follows --partition; without one the argv is that of a kit without sites.
+    Several GPUs for one task add --nodes=1 after -G: Slurm could otherwise spread them over
+    nodes that the task does not run on.
     """
     log = f"{run}/slurm-{'%A_%a' if wanted.array else '%j'}"
     argv = ["sbatch", "--parsable", f"--job-name={name}", f"--partition={wanted.partition}"]
@@ -414,6 +416,8 @@ def sbatch_argv(
     ]
     if wanted.gpus:
         argv += ["-G", str(wanted.gpus)]
+    if wanted.gpus > 1 and wanted.tasks == 1:
+        argv.append("--nodes=1")
     if wanted.constraint:
         argv.append(f"--constraint={wanted.constraint}")
     if wanted.prefer:
