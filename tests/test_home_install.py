@@ -103,6 +103,21 @@ class HomeInstallTests(unittest.TestCase):
         self.assertNotIn("Traceback", run.stderr)
         return run
 
+    def replace_python(self, start=":"):
+        """Simulate another installation interpreter, one that runs `start` first."""
+        alternate = self.tools / "python3"
+        alternate.unlink()
+        driver = f"import sys; sys._base_executable = {str(alternate)!r}; exec(sys.stdin.read())"
+        python = shlex.quote(sys.executable)
+        alternate.write_text(
+            f"#!/bin/sh\n{start}\n"
+            'if [ "$4" = "-" ]; then\n'
+            f"    exec {python} -I -S -B -c {shlex.quote(driver)}\n"
+            "fi\n"
+            f'exec {python} "$@"\n'
+        )
+        alternate.chmod(0o755)
+
     def call(self, path, *args):
         # The interpreter from setup stays usable with no python3 on the job PATH.
         return subprocess.check_output(
@@ -152,23 +167,19 @@ class HomeInstallTests(unittest.TestCase):
         self.sync()
         job = self.cli.resolve()
         version = self.call(job, "--version")
-        # Simulate an upgrade from one installation interpreter to another.
-        alternate = self.tools / "python3"
-        alternate.unlink()
-        driver = f"import sys; sys._base_executable = {str(alternate)!r}; exec(sys.stdin.read())"
-        python = shlex.quote(sys.executable)
-        alternate.write_text(
-            "#!/bin/sh\n"
-            'if [ "$4" = "-" ]; then\n'
-            f"    exec {python} -I -S -B -c {shlex.quote(driver)}\n"
-            "fi\n"
-            f'exec {python} "$@"\n'
-        )
-        alternate.chmod(0o755)
+        self.replace_python()
         self.sync()
         self.assertNotEqual(job, self.cli.resolve())
         self.check_active(self.first)
         self.assertEqual(self.call(job, "--version"), version)
+
+    def test_interpreter_that_needs_a_loaded_module_is_refused(self):
+        self.sync()
+        previous = self.cli.resolve()
+        self.replace_python('test -n "${MODULE-}" || exit 127')
+        self.sync(1, MODULE="loaded")
+        self.assertEqual(self.cli.resolve(), previous)
+        self.check_active(self.first)
 
     def test_failed_download_or_incomplete_release_keeps_previous_selection(self):
         self.sync()

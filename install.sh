@@ -101,7 +101,9 @@ def prepare(tmp, versions):
             conflict(target)
     else:
         stage.rename(target)
-    version = subprocess.check_output([target / "bin/shk", "--version"], text=True, timeout=10).strip()
+    # A job may lack what the caller's shell set, such as a module's LD_LIBRARY_PATH.
+    version = subprocess.check_output([target / "bin/shk", "--version"],
+                                      env={"PATH": os.defpath}, text=True, timeout=10).strip()
     if not version.endswith(f"(git {commit})"):
         sys.exit("sherlock-kit: installed commit does not match checkout")
     return target, version
