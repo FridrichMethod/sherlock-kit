@@ -361,12 +361,19 @@ class PullTests(TransferCase):
         self.assertIn("SHA256SUMS is missing", unlisted[1]["message"])
         self.assertNotEqual(absent[1]["hint"], unlisted[1]["hint"])
         (self.remote / "extra").write_text("x")
-        self.assert_refused(self.pull(), 1, "manifest_incomplete")
+        extra = self.pull()
+        self.assert_refused(extra, 1, "manifest_incomplete")
+        self.assertIn("list every regular file", extra[1]["hint"])
         (self.remote / "nested" / "log.txt").unlink()
         result = self.pull()
         self.assert_refused(result, 1, "transfer_failed")
         self.assertIn("No such file", result[1]["message"])
         self.assertNotIn("Automated tools", result[1]["message"])
+        (self.remote / "extra").unlink()
+        gone = self.pull()
+        self.assert_refused(gone, 1, "manifest_incomplete")
+        self.assertIn("find out which before rewriting it", gone[1]["hint"])
+        self.assertNotIn("shk manifest", gone[1]["hint"])
 
     def refuse_an_unlistable_directory(self):
         locked = self.remote / "locked"

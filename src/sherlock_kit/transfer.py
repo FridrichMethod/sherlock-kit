@@ -223,11 +223,19 @@ def _read_manifest(control: executor.Executor, remote: str) -> tuple[str, int]:
 def _check_complete(remote: str, count: int, listed: int) -> None:
     if count == listed:
         return
+    if count < listed:
+        hint = (
+            "SHA256SUMS lists files that are not there as regular files: find out which before "
+            "rewriting it. Restore or recompute a lost output; only a temporary file that the "
+            "manifest command itself listed may be dropped"
+        )
+    else:
+        hint = "list every regular file except SHA256SUMS and .shk* entries; " + MANIFEST_HINT
     raise ShkError(
         EXIT_LOCAL,
         "manifest_incomplete",
         f"{remote} holds {count} regular files; SHA256SUMS lists {listed}",
-        hint="list every regular file except SHA256SUMS and .shk* entries; " + MANIFEST_HINT,
+        hint=hint,
     )
 
 
