@@ -297,8 +297,14 @@ class TimeoutTests(ExecCase):
 
     def test_a_command_that_ignores_term_is_killed_with_137(self):
         stubborn = 'trap "" TERM; sleep 30'
-        done = self.ssh("--timeout", "1s", "--", "sh", "-c", stubborn, constants="KILL_AFTER=1")
-        self.assertEqual((done.returncode, done.stdout), (137, ""), done.stderr)
+        for kind in ("ssh", "local"):
+            with self.subTest(executor=kind):
+                done = self.shk(
+                    *("--project-dir", self.project, "--executor", kind, "exec"),
+                    *("--timeout", "1s", "--", "sh", "-c", stubborn),
+                    constants="KILL_AFTER=1",
+                )
+                self.assertEqual((done.returncode, done.stdout), (137, ""), done.stderr)
 
     def test_the_local_backstop_kills_the_process_group_with_124(self):
         path, pids = self.fake_timeout()
