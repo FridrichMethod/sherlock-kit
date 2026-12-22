@@ -65,9 +65,7 @@ DIAL = (
     "-oForwardAgent=no",
     "-oProxyCommand=false",
 )
-UNCONFIGURED = re.compile(
-    r"no controlpath specified|controlpath too long|bad configuration option", re.I
-)
+UNCONFIGURED = re.compile(r"no controlpath specified|controlpath too long", re.I)
 LOCAL_DENIAL = re.compile(r"permission denied|operation not permitted", re.I)
 NO_MASTER = re.compile(r"control socket connect\(.*\): (?:no such file|connection refused)", re.I)
 

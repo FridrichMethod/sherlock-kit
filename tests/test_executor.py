@@ -130,11 +130,13 @@ class SshExecutorTests(unittest.TestCase):
                 with self.assertRaises(ShkError) as caught:
                     self.ssh.preflight()
                 self.assertEqual(caught.exception.token, "unavailable")
-        result = subprocess.CompletedProcess(
-            [], 255, b"", b"mux_client_hello_exchange: read failed"
-        )
-        with patch("subprocess.run", return_value=result):
-            self.assertEqual(executor.master_status("sherlock-plain")[0], "unavailable")
+        for stderr in (
+            b"mux_client_hello_exchange: read failed",
+            b"/home/u/.ssh/config: line 4: Bad configuration option: usekeychain",
+        ):
+            result = subprocess.CompletedProcess([], 255, b"", stderr)
+            with self.subTest(stderr=stderr), patch("subprocess.run", return_value=result):
+                self.assertEqual(executor.master_status("sherlock-plain")[0], "unavailable")
 
     def test_status_mapping(self):
         cases = [
