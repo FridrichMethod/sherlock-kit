@@ -113,9 +113,10 @@ only in the queue: Slurm tries it first, then the fallback `--constraint`. At
 submission it is a requirement: when no node of the listed partitions has a
 preferred feature and can hold the request, `sbatch` rejects the job
 (`Requested node configuration is not available`, exit 5), even after a passed
-`--preflight`, which tests only `--constraint`. A held job, or one changed with
-`shk update`, is accepted and then pends with `BadConstraints`. Check the models
-with `shk resources --partition P --summary --by sku`, then widen or drop
+`--preflight`, which tests only `--constraint`. A held job is accepted and, once
+released, pends with `BadConstraints`, as does a pending job changed with
+`shk update`. Check the models with
+`shk resources --partition P --summary --by sku`, then widen or drop
 `--prefer`. With the candidate inventory above, the preferred expression is:
 
 ```text

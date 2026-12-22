@@ -348,10 +348,11 @@ At submission Slurm tests only the preference: when no node of the listed
 partitions has a preferred feature and can hold the whole request, `sbatch`
 rejects the job (`Requested node configuration is not available`, exit 5), even
 if nodes match `--constraint` and `--preflight`, which tests only
-`--constraint`, passed. A held job, or one changed with `shk update`, is
-accepted and then stays pending with `BadConstraints`. Check the models with
-`shk resources --partition P --summary --by sku`, then widen or drop `--prefer`.
-This rests on [the Slurm source and a local container](validation/observed-slurm.md#job-updates),
+`--constraint`, passed. A held job is accepted and, once released, stays pending
+with `BadConstraints`, as does a pending job changed with `shk update`. Check
+the models with `shk resources --partition P --summary --by sku`, then widen or
+drop `--prefer`. This rests on
+[the Slurm source and a local container](validation/observed-slurm.md#job-updates),
 not on Sherlock, where the setting that turns the test off is not known.
 
 ### CPU thread budget
