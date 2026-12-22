@@ -639,7 +639,7 @@ status reply, with a `wait` object added, is its one reply
 job without spending a turn on each check: the harness runs the wait in the
 background and reports its exit, and the agent acts once, on the outcome. It
 keeps no state beyond one run: in memory it holds the names it saw live, since
-when each live name's current job has shown no running task, the previous read's
+when each live name's current job has been pending without a running task, the previous read's
 state, current job id and task counts per name, with `--wake-on` each name's
 current job at the previous read, and the current delay; nothing is written. The
 loop ends by itself, at the first of an anomaly (exit 6), a failed name (with
@@ -870,7 +870,9 @@ The pull contract is payload-only:
   counts as never running for `--max-pending`; with `--all`, a name that failed
   before the first read does not give `failed` (with `--task` or `--name` any
   listed failed name does); a name that failed and was resubmitted between
-  two reads reads as live; and a pending job that was cancelled, with a rerun
+  two reads reads as live; an older pending job does not count for
+  `--max-pending` while a newer job of its name that has already ended is the
+  current one; and a pending job that was cancelled, with a rerun
   submitted and finished before the next read, gives `failed` although the
   entry reads `done`. The `--wake-on` events compare two reads of one
   wait: a start before a wait's first read, any change between two waits and

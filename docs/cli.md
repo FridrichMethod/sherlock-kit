@@ -285,7 +285,7 @@ that the name did not have before the submit.
   `spec_invalid`, for `status` and `wait` too.
 - `--gpus N` above 1 with one task adds `--nodes=1`, so that all GPUs are on
   the node where the script runs. For GPUs on several nodes give `--tasks`
-  above 1.
+  above 1; `--ntasks-per-gpu` in the script does not replace it.
 - `--array N[%M]` takes 2 to 1000 tasks. `--resubmit` submits all of them again
   in the same run directory, and one index cannot be submitted alone: let the
   script exit 0 at once when that element's own verified output is complete, so
@@ -781,7 +781,7 @@ earlier wait), and loops:
       vanished counts too (see below);
    3. `settled`: no listed name is `live`;
    4. `max_pending`, only with `--max-pending`: the current job of a live name
-      has shown no running task (`current.tasks.running` 0) at every read
+      was pending, with no running task (`current.tasks.running` 0), at every read
       since the first read that showed it so, for at least `--max-pending`
       measured from that read; a read that shows a running task starts that
       name's count again;
@@ -819,8 +819,7 @@ before it would sleep less than 60 s, so consecutive reads are always at least
   the next read shows it neither as `current` nor in `history`, the name gives
   `failed`, unless it is live. Its entry can read `done` (an earlier job, whose
   outputs are not those of the cancelled one), `new` or `stale`, or be missing
-  with `--all`. This is not judged when `--interval` is not shorter than
-  `--since`.
+  with `--all`.
 - With `--all` the names are those the read lists, so an old failed job never
   gives `failed`: only a job that the wait saw live does, and a job that fails
   before the first read does not (read each name's `state` in the reply). An
@@ -963,7 +962,7 @@ fields, `user`, `host`, `queried_at`, `next_check_after`, `names` and
 | `anomaly` | the read is exit 6 | the names whose current job has anomalies | 6 |
 | `failed` | a listed name is `failed` (with `--all`, one that the wait saw `live`), or its pending job was cancelled and is no longer listed | those names | 0 |
 | `settled` | no listed name is `live` | `[]` | 0 |
-| `max_pending` | a live name's current job has had no running task for `--max-pending` | those names | 0 |
+| `max_pending` | a live name's current job has been pending, with no running task, for `--max-pending` | those names | 0 |
 | `changed` | with `--wake-on`, a listed name had a requested event since the previous read | the names in `wait.events` | 0 |
 | `timeout` | less than 60 s remain before `timeout_at` | `[]` | 0 |
 
