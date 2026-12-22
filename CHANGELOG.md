@@ -36,6 +36,147 @@
   tasks of the cut row were not counted as pending, and `shk cancel` listed the
   cut id in `jobs`. No command, option, reply key or exit code changed.
 
+- The current job of a name is its most recently submitted one, by the
+  submission time in accounting or `squeue`, no longer the one with the highest
+  job id: Slurm starts its job ids again at MaxJobId. `history[].submitted` also
+  holds the time of a job that accounting does not list.
+
+- `shk wait` ends with `failed`, not `settled`, when a job that was pending at
+  one read is listed nowhere at the next: it was cancelled before it was
+  eligible to run, and the name can read `done` from an earlier job.
+
+- `shk status` and `shk wait` show a held or requeued element of a pending
+  array, such as one in REQUEUE_HOLD, in its own state: `squeue` folded it
+  into the pending `N_[...]` row. `status --details` without `--job-id` still
+  counts it as PENDING, and its control record holds the state.
+
+- A task whose last attempt is `REQUEUED` in accounting and which `squeue` no
+  longer lists counts as failed, with a final cost, and a row for a whole array
+  beside rows of its tasks is no longer counted as a task. When nothing gives
+  the count of such an array, `count`, `tasks.count` and `tasks.missing` are
+  null and the state is not `done`.
+
+- `shk status` reads every accounting row. It stopped at 50,000 rows;
+  `truncated` stays in the reply and is always false.
+
+- Selection errors are refused with exit 1 `spec_invalid` before any remote
+  call: `--campaign` without `--task` on `status` and `wait`, which was ignored,
+  and an empty `--run-dir` on `submit`, `status` and `wait`, which was read as
+  if the option were absent.
+
+- Two mistakes in the arguments are usage errors (exit 2) before anything runs.
+  One is a repeated `submit --task`, `cancel --task` or `--name`,
+  `release --job-id`, `update --job-id` or `pull --validate`, of which only the
+  last value took effect. The other is an empty LOCAL of `push` or `pull`, DIR
+  of `manifest`, `--project-dir` or `install-skill --project` (an unset shell
+  variable), which meant the current directory: write `.` for that.
+
+- When a reply is lost or a remote step fails, `submit`, `cancel`, `release`,
+  `requeue`, `update` and the status reads pass on the last 2,000 characters of
+  the client's error text, in `detail` or in the message.
+
+- `shk submit` refuses five more `#SBATCH` options with exit 3
+  `sbatch_directive`: `--tres-per-task`, which can ask for GPUs;
+  `--mem-per-cpu`, `--mem-per-gpu` and `--cpus-per-gpu`, which `sbatch` refuses
+  beside the `--mem` and `--cpus-per-task` of `shk`; and `--wait` (`-W`), with
+  which `sbatch` returns only after the job has ended, so that the submit of a
+  longer job ended in exit 5 although the job was queued. A script that has it
+  must drop it; `shk wait` replaces it.
+
+- `shk submit` with `--gpus` above 1 and one task adds `--nodes=1` after `-G N`,
+  so that Slurm cannot spread the GPUs over nodes where the script does not
+  run. A controller that compares the submitted argv must accept it. For GPUs
+  on several nodes give `--tasks` above 1.
+
+- The frozen spec records `git` also with a Git older than 2.15, such as the
+  system Git of Enterprise Linux 7.
+
+- A read that times out says so (`no complete reply within the timeout`), and
+  its hint is `shk doctor --remote`, which tells a dead connection behind a
+  running master (close it with `ssh -O exit HOST` and open it again) from a
+  slow read (retry once after a minute, then raise `command_timeout`); it is
+  still exit 4 `timeout`. The example hosts set `ServerAliveInterval 60`, with
+  which a master ends by itself when its network path died. A read whose ssh
+  exits 255 after the master check is always `unavailable`: `auth_required`
+  comes only from that check.
+
+- The master check before every dial passes `-oProxyCommand=false`, as the dial
+  does: when a master accepted the check but did not answer it, the client went
+  on to a connection of its own.
+
+- A `shk pull` that times out or is interrupted keeps the partly received file,
+  and the rerun continues it. The transfer ends with SIGTERM first and SIGKILL
+  after at most 5 s.
+
+- `shk pull` no longer changes the permissions of an existing stage, and exit 1
+  `stage_unwritable` is gone. An existing stage must be a real directory of the
+  current user, else exit 3 `stage_untrusted`; directories inside it are no
+  longer checked.
+
+- `shk manifest` names a `SHA256SUMS` in a subdirectory in `skipped`. Such a
+  file is neither listed nor pulled, as before.
+
+- `shk allocation` names an unknown array task or step with Slurm's own text,
+  reports an empty reply as `malformed_read` (retry once after 60 s) instead of
+  `allocation_invalid`, and accepts a job whose free text (`SubmitLine`,
+  `Comment`) repeats a field name.
+
+- `shk wait --max-pending` counts anew for a new job under the same name. The
+  time was kept per name, so a job that replaced a long-pending one (cancel,
+  then `submit --resubmit`) inherited it, and the wait could end with
+  `max_pending` long before the new job had pended that long.
+
+- `shk doctor` warns when the rsync on PATH lacks `--protect-args`, which `push`
+  and `pull` need, as the one that ships with macOS does. The exit code does not
+  change.
+
+- `shk` keeps its exit code, without a traceback, when the reader of its output
+  closes the pipe (`shk ... | head`). `config_required` names the exact
+  directory with `--project-dir` and both configuration files in its hint.
+
+- Other error texts name the right next step; their exit codes and error tokens
+  do not change. The hint for a refused `#SBATCH` option says what replaces it.
+  A plain submit of a completed task no longer asks for the cause of a failure.
+  `validator_unknown` names the configuration file and its validators, or says
+  that no configuration was found. `manifest_incomplete` has a hint of its own
+  when files that `SHA256SUMS` lists are missing. A `~/.ssh/config` option that
+  the local OpenSSH does not know no longer asks for ControlMaster settings and
+  a new login; its master state is `unavailable`, not `not_configured`.
+
+- `sh install.sh` binds the CLI to a Python path that a patch upgrade keeps
+  (`pythonX.Y`, or the `opt` link of Homebrew), checks the new CLI without the
+  caller's environment, so a `python3` that needs a loaded module is refused,
+  and says that another install is running when it exits 75. It also works with
+  the Git of Enterprise Linux 7.
+
+- The skills and guides add what an agent could not see from a reply: a job
+  submitted with `--after-ok` on a failed job never runs, not even after the
+  resubmission; Slurm refuses `--after-ok` on a job that ended some minutes
+  ago, even a successful one, and drops an `--after-corr` on it; a `--resubmit`
+  runs in the run directory of the earlier attempt, whose leftover files its
+  manifest lists; a command that reads stdin swallows the rest of a `shk exec`
+  script; `cancel` can answer `nothing_live` with exit 0; `push` sends symlinks
+  as links; the elements of an array share one run directory and one manifest;
+  an unanswered allocation proof is worth one retry; a submit makes several
+  remote calls; and the task count comes from `--tasks`. Rerun the user install,
+  or `shk install-skill` in a project, to replace the installed skills.
+
+- The skills and guides correct two statements. `--prefer` is soft only in the
+  queue: at submission Slurm rejects a job when no node with a preferred feature
+  can hold it, and `--preflight` does not show that. After an exit 5 a submit
+  landed only if the name shows a job id that it did not have before; comparing
+  `current.job_id` with the one seen before is not enough. They also say that
+  `--resubmit` of an array runs every element again, that array elements must not
+  submit the next stage, that a wait over `--all` inside a job waits for that job
+  too, which id a node look prints for an array element, what a name that is
+  `live` from accounting alone means, and what settles an exit 5 of `release` and
+  `requeue`.
+
+- The Sherlock workstation rules, the Sherlock skill and the guides no longer
+  say that pushed files with old modification times may already be
+  purge-eligible: Sherlock counts its 90 days from the last write of the
+  contents, and a push writes them.
+
 ## 0.17.0
 
 Two features are removed, with no replacement inside `shk`: `shk usage` and

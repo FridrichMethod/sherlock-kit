@@ -5,11 +5,14 @@
 mutation, a failed sbatch or scancel included (shk status >= 60 s later); 6 status ok but the
 newest job of a requested name has an anomaly. A ShkError prints {"ok": false, "error": token,
 "message", "hint"}. An Outcome prints its payload as JSON ("ok" defaults to code in (0, 6)), or
-the text of Outcome.text() verbatim.
+the text of Outcome.text() verbatim. nonempty and Once make an empty directory argument and
+a repeated target option usage errors.
 """
 
 from __future__ import annotations
 
+import argparse
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,3 +52,26 @@ class Outcome:
     def text(cls, text: str, code: int = EXIT_OK) -> Outcome:
         """A result printed verbatim instead of as JSON."""
         return cls({"text": text}, code)
+
+
+def nonempty(text: str) -> str:
+    """A path argument as given; an empty one, which would mean the current directory, is refused."""
+    if not text:
+        raise argparse.ArgumentTypeError("must not be empty (an unset shell variable?)")
+    return text
+
+
+class Once(argparse.Action):
+    """An option given at most once: argparse keeps the last value of a repetition silently."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[Any] | None,
+        option_string: str | None = None,
+    ) -> None:
+        """Set the value; a second one is a usage error."""
+        if getattr(namespace, self.dest) is not self.default:
+            parser.error(f"argument {option_string}: given more than once; a command takes one")
+        setattr(namespace, self.dest, values)

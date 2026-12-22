@@ -18,7 +18,7 @@ sys.path.insert(0, str(SRC))
 from sherlock_kit import cli, executor, sites, transfer
 from sherlock_kit.errors import ShkError
 
-CHECK = ["-O", "check", "-oBatchMode=yes"]
+CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false"]
 # Every way a command reaches the site of its Context.
 USES = (
     lambda ctx: ctx.site,
@@ -440,12 +440,15 @@ class SherlockIdentityTests(SiteCase):
             )
             self.assertEqual((code, reply["error"]), (1, "verify_failed"))  # nothing fetched
         ssh = shlex.join(["ssh", *(option.format(15) for option in executor.DIAL)])
+        push = ["rsync", "-rlt", "--protect-args", "--partial"]
+        pull = ["rsync", "-r", "--protect-args", "--checksum", "--partial", "--chmod=Du+rwx"]
+        pull += ["--from0", "--files-from=-"]
         stage = project / "results" / ".run.shk-stage"
         self.assertEqual(
             seen,
             [
-                [*transfer.PUSH, "-e", ssh, "--", f"{project}/", f"sherlock-dtn:{self.tmp / 'r'}/"],
-                [*transfer.PULL, "-e", ssh, "--", f"sherlock-dtn:{remote}/", f"{stage}/"],
+                [*push, "-e", ssh, "--", f"{project}/", f"sherlock-dtn:{self.tmp / 'r'}/"],
+                [*pull, "-e", ssh, "--", f"sherlock-dtn:{remote}/", f"{stage}/"],
             ],
         )
         self.assertEqual(

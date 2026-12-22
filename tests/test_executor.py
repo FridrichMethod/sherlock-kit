@@ -1,13 +1,16 @@
 """Transport: literal argv, master-only preflight, status mapping, detection."""
 
+import errno
 import io
 import json
 import os
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stderr, suppress
@@ -35,7 +38,7 @@ PREFIX = [
     "-oForwardAgent=no",
     "-oProxyCommand=false",
 ]
-CHECK = ["-O", "check", "-oBatchMode=yes"]
+CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false"]
 ARGV = ["printf", "", "a b", "'quote'", "$(id)", "a;b", "new\nline", "*", "--flag"]
 SSH = real_ssh()
 
@@ -129,15 +132,16 @@ class SshExecutorTests(unittest.TestCase):
                 with self.assertRaises(ShkError) as caught:
                     self.ssh.preflight()
                 self.assertEqual(caught.exception.token, "unavailable")
-        result = subprocess.CompletedProcess(
-            [], 255, b"", b"mux_client_hello_exchange: read failed"
-        )
-        with patch("subprocess.run", return_value=result):
-            self.assertEqual(executor.master_status("sherlock-plain")[0], "unavailable")
+        for stderr in (
+            b"mux_client_hello_exchange: read failed",
+            b"/home/u/.ssh/config: line 4: Bad configuration option: usekeychain",
+        ):
+            result = subprocess.CompletedProcess([], 255, b"", stderr)
+            with self.subTest(stderr=stderr), patch("subprocess.run", return_value=result):
+                self.assertEqual(executor.master_status("sherlock-plain")[0], "unavailable")
 
     def test_status_mapping(self):
         cases = [
-            ("auth", False, "auth_required"),
             ("disconnect", False, "unavailable"),
             ("disconnect", True, "unknown"),
             ("hang", False, "timeout"),
@@ -146,14 +150,17 @@ class SshExecutorTests(unittest.TestCase):
         for mode, mutation, status in cases:
             with self.subTest(mode=mode, mutation=mutation):
                 self.knobs(FAKE_SSH_MODE=mode, FAKE_SSH_HANG="5")
-                self.assertEqual(
-                    self.ssh.run(["true"], mutation=mutation, timeout=0.5).status, status
-                )
+                timeout = 0.5 if mode == "hang" else None  # else the executor's 10 s
+                result = self.ssh.run(["true"], mutation=mutation, timeout=timeout)
+                self.assertEqual(result.status, status)
         self.knobs(FAKE_SSH_MODE="exec")
         failed = self.ssh.run(["sh", "-c", "echo boom >&2; exit 3"])
         self.assertEqual((failed.status, failed.returncode, failed.stderr), ("failed", 3, "boom\n"))
+        denied = "echo 'find: x: Permission denied' >&2; exit 255"  # the remote program's own text
+        self.assertEqual(self.ssh.run(["sh", "-c", denied]).status, "unavailable")
         dials = [call for call in self.fake.calls() if "-O" not in call]
-        self.assertEqual(len(dials), len(cases) + 1)
+        # No run dials twice; a hanging fake killed while it starts records no dial.
+        self.assertLessEqual(len(dials), len(cases) + 2)
 
     def test_stdin_and_run_program(self):
         self.knobs(FAKE_SSH_MODE="exec")
@@ -217,6 +224,24 @@ class RealOpenSshTests(unittest.TestCase):
         self.assertIn("ControlPath", detail)
         self.assertFalse(self.marker.exists())
 
+    def test_a_master_that_closes_the_check_never_makes_it_dial(self):
+        with (self.tmp / "config").open("a") as stream:
+            stream.write(
+                f"Host closing-master\n  HostName shk-test.invalid\n  ControlPath {self.tmp}/socket\n"
+                f"  ProxyCommand /bin/sh -c 'echo cold > {self.marker}; exit 1'\n"
+            )
+
+        def hang_up():
+            master.accept()[0].close()
+
+        with socket.socket(socket.AF_UNIX) as master:
+            master.bind(str(self.tmp / "socket"))
+            master.listen()
+            threading.Thread(target=hang_up, daemon=True).start()
+            state, detail = executor.master_status("closing-master", self.wrapper("plain", False))
+        self.assertEqual(state, "unavailable", detail)
+        self.assertFalse(self.marker.exists(), "ssh -O check went on to a fresh connection")
+
     @unittest.skipIf(os.geteuid() == 0, "root can traverse a mode-000 directory")
     def test_inaccessible_control_path_is_local_denial(self):
         denied = self.tmp / "denied"
@@ -278,8 +303,9 @@ class LocalExecutorTests(unittest.TestCase):
     def test_timeout_kills_the_whole_process_group(self):
         ex = executor.LocalExecutor(command_timeout=10)
         started = time.monotonic()
-        result = ex.run(["sh", "-c", "sleep 30 & echo $!; wait; echo late"], timeout=0.5)
-        self.assertLess(time.monotonic() - started, 5)
+        stubborn = 'trap "" TERM; sleep 30 & echo $!; wait; echo late'
+        result = ex.run(["sh", "-c", stubborn], timeout=0.5)
+        self.assertLess(time.monotonic() - started, 20)
         self.assertEqual(result.status, "timeout")
         grandchild = int(result.stdout)
         self.addCleanup(_kill, grandchild)
@@ -290,16 +316,58 @@ class LocalExecutorTests(unittest.TestCase):
             _alive(grandchild), f"sleep outlived the timed-out sh -c: {_describe(grandchild)}"
         )
 
+    def test_a_group_of_zombies_on_macos_keeps_the_outcome_of_a_timeout(self):
+        def killpg(group, number, real=os.killpg):
+            if number == signal.SIGKILL:  # SIGTERM has ended every member
+                raise PermissionError(errno.EPERM, "Operation not permitted")
+            real(group, number)
+
+        ex = executor.LocalExecutor()
+        for mutation, status in ((False, "timeout"), (True, "unknown")):
+            with self.subTest(mutation=mutation), patch.object(executor.os, "killpg", killpg):
+                result = ex.run(["sleep", "5"], timeout=0.3, mutation=mutation)
+                self.assertEqual((result.status, result.stderr), (status, ""))
+
+    def test_an_interrupt_kills_the_process_group_and_stdin_stays_the_callers(self):
+        # A caller's `while read task; do shk status ...; done` keeps the rest of its list.
+        # The sh gets its line only after Popen has returned, so the pid file means "running".
+        script = (
+            "import sys; from sherlock_kit.executor import LocalExecutor; ex = LocalExecutor(); "
+            "ex.run(['cat']); print(sys.stdin.readline(), end='', flush=True); "
+            "ex.run(['sh', '-c', 'read go; sleep 30 & echo $! >\"$1\"; wait', 'sh', sys.argv[1]], "
+            "stdin=b'go\\n')"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            pid = Path(tmp) / "pid"
+            with subprocess.Popen(
+                [sys.executable, "-B", "-c", script, str(pid)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env={**os.environ, "PYTHONPATH": str(SRC)},
+                text=True,
+            ) as shk:
+                shk.stdin.write("task-2\n")
+                shk.stdin.close()
+                self.assertEqual(shk.stdout.readline(), "task-2\n")
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline and not (pid.exists() and pid.read_text()):
+                    time.sleep(0.05)
+                shk.send_signal(signal.SIGINT)
+                self.assertNotEqual(shk.wait(timeout=30), 0)
+            grandchild = int(pid.read_text())
+        self.addCleanup(_kill, grandchild)
+        deadline = time.monotonic() + 5
+        while _alive(grandchild) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(
+            _alive(grandchild), f"sleep outlived the interrupt: {_describe(grandchild)}"
+        )
+
     def test_check(self):
         result = executor.Result
         self.assertEqual(executor.check(result("complete", "x"), "read").stdout, "x")
-        for status, code in (
-            ("auth_required", 4),
-            ("unavailable", 4),
-            ("timeout", 4),
-            ("unknown", 5),
-            ("failed", 1),
-        ):
+        for status, code in (("unavailable", 4), ("timeout", 4), ("failed", 1)):
             with self.subTest(status=status), self.assertRaises(ShkError) as caught:
                 executor.check(result(status, "", "tail\n", 9), "status")
             self.assertEqual(caught.exception.code, code)
@@ -309,15 +377,15 @@ class SherlockTextTests(unittest.TestCase):
     """Sherlock's texts of the messages that name the site or an shk command, byte for byte."""
 
     def test_check_texts(self):
-        unreachable = ("query: Sherlock unreachable. tail", "run shk doctor")
         cases = {
-            "auth_required": (4, *unreachable),
-            "unavailable": (4, *unreachable),
-            "timeout": (4, *unreachable),
-            "unknown": (
-                5,
-                "query: dispatched, outcome unknown. tail",
-                "wait at least 60 s, then run shk status; never resubmit blind",
+            "unavailable": (4, "query: Sherlock unreachable. tail", "run shk doctor"),
+            "timeout": (
+                4,
+                "query: no complete reply within the timeout. tail",
+                "run shk doctor --remote; if that times out too, the connection behind the master is "
+                "dead: ask the user to close it with ssh -O exit HOST and to open it again; if "
+                "doctor --remote answers, retry once after a minute, then raise command_timeout in "
+                "the project config",
             ),
             "failed": (1, "query: exit 9. tail", None),
         }
@@ -400,14 +468,15 @@ class SiteTransportTests(unittest.TestCase):
         )
 
     def test_marlowe_texts(self):
-        unreachable = ("query: Marlowe unreachable. tail", "run shk --site marlowe doctor")
         cases = {
-            "unavailable": (4, *unreachable),
-            "timeout": (4, *unreachable),
-            "unknown": (
-                5,
-                "query: dispatched, outcome unknown. tail",
-                "wait at least 60 s, then run shk --site marlowe status; never resubmit blind",
+            "unavailable": (4, "query: Marlowe unreachable. tail", "run shk --site marlowe doctor"),
+            "timeout": (
+                4,
+                "query: no complete reply within the timeout. tail",
+                "run shk --site marlowe doctor --remote; if that times out too, the connection "
+                "behind the master is dead: ask the user to close it with ssh -O exit HOST and to "
+                "open it again; if doctor --remote answers, retry once after a minute, then raise "
+                "command_timeout in the project config",
             ),
         }
         for status, (code, message, hint) in cases.items():

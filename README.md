@@ -109,6 +109,7 @@ Host sherlock-plain
   ControlMaster auto
   ControlPersist yes
   ControlPath ~/.ssh/%C
+  ServerAliveInterval 60
 
 Host sherlock-dtn
   HostName dtn.sherlock.stanford.edu
@@ -116,6 +117,7 @@ Host sherlock-dtn
   ControlMaster auto
   ControlPersist yes
   ControlPath ~/.ssh/%C
+  ServerAliveInterval 60
 ```
 
 </details>

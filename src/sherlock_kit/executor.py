@@ -1,18 +1,19 @@
 r"""Run argv on a site: OpenSSH from a workstation, or locally on the cluster (frozen 0.4.0).
 
 Result.status is complete, failed (a read exited nonzero), unknown (a mutation exited nonzero
-or timed out after dispatch: never retry it blind), auth_required or unavailable (ssh exit 255
-with or without authentication text, or no ssh) or timeout (a read). Banner lines leave the
-parsed output and go to stderr once each (site rule 12: never filter out instruction reminders),
-and a timeout or an interrupt kills the child's whole process group.
+or timed out after dispatch: never retry it blind), unavailable (ssh exit 255, or no ssh) or
+timeout (a read). Banner lines leave the parsed output and go to stderr once each (site rule 12:
+never filter out instruction reminders), and a timeout or an interrupt ends the child's whole
+process group: SIGTERM, at which rsync keeps a partly received file, then SIGKILL after at most
+5 s.
 
-Every ssh dial follows `ssh -O check -oBatchMode=yes HOST`, which only asks the local control
-socket: no master is ShkError(4, "auth_required") with the hint `ssh HOST` (`ssh -fN HOST` for
-a data host other than the control host), a client config without a usable ControlPath is
-ShkError(4, "unavailable") with a ~/.ssh/config hint, and -oProxyCommand=false makes a master
-lost after the check fail instead of logging in. An ssh run sends ONE shlex-joined remote
-command; command(argv) of either executor is the local argv of such a run (for ssh after the
-preflight), which `shk exec` starts with inherited streams.
+Every ssh dial follows `ssh -O check -oBatchMode=yes -oProxyCommand=false HOST`, which only asks
+the local control socket: no master is ShkError(4, "auth_required") with the hint `ssh HOST`
+(`ssh -fN HOST` for a data host other than the control host), a client config without a usable
+ControlPath is ShkError(4, "unavailable") with a ~/.ssh/config hint, and -oProxyCommand=false on
+the dial makes a master lost after the check fail instead of logging in. An ssh run sends ONE
+shlex-joined remote command; command(argv) of either executor is the local argv of such a run
+(for ssh after the preflight), which `shk exec` starts with inherited streams.
 
 Each executor knows its site (sites.Site, Sherlock by default). run_program() sends
 ["sh", "-c", <program>, "shk-NAME", *args] for a site whose Slurm clients are on the login PATH
@@ -46,18 +47,10 @@ from typing import TypeAlias
 
 from sherlock_kit import sites
 from sherlock_kit.config import DEFAULTS, ProjectConfig
-from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNKNOWN, EXIT_UNREACHABLE, ShkError
+from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNREACHABLE, ShkError
 
 BANNER = "Automated tools: read and follow /etc/agents/AGENTS.md"
 _reminded: set[str] = set()  # banner lines this process already wrote to stderr
-AUTH_TEXT = (
-    "permission denied",
-    "authentication failed",
-    "no supported authentication",
-    "too many authentication failures",
-    "credentials cache",
-    "ticket expired",
-)
 DIAL = (
     "-T",
     "-oBatchMode=yes",
@@ -72,9 +65,7 @@ DIAL = (
     "-oForwardAgent=no",
     "-oProxyCommand=false",
 )
-UNCONFIGURED = re.compile(
-    r"no controlpath specified|controlpath too long|bad configuration option", re.I
-)
+UNCONFIGURED = re.compile(r"no controlpath specified|controlpath too long", re.I)
 LOCAL_DENIAL = re.compile(r"permission denied|operation not permitted", re.I)
 NO_MASTER = re.compile(r"control socket connect\(.*\): (?:no such file|connection refused)", re.I)
 
@@ -113,7 +104,7 @@ def records(reply: str) -> list[str]:
 
 
 def _spawn(command: Sequence[str], data: bytes | None, timeout: float) -> tuple[int, bytes, bytes]:
-    """(returncode, stdout, stderr); a timeout or an interrupt kills the process group first."""
+    """(returncode, stdout, stderr); a timeout or an interrupt ends the process group first."""
     with subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
@@ -124,8 +115,14 @@ def _spawn(command: Sequence[str], data: bytes | None, timeout: float) -> tuple[
         try:
             out, err = child.communicate(data, timeout=timeout)
         except BaseException:
-            with suppress(ProcessLookupError):  # the group is already gone, which is the goal
-                os.killpg(child.pid, signal.SIGKILL)
+            # The group is already gone, which is the goal; macOS says EPERM while a zombie is left.
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(child.pid, signal.SIGTERM)
+                try:
+                    with suppress(subprocess.TimeoutExpired):
+                        child.communicate(timeout=5)  # until every member has closed the pipes
+                finally:
+                    os.killpg(child.pid, signal.SIGKILL)
             raise
     return child.returncode, out, err
 
@@ -150,21 +147,20 @@ def _execute(
         return Result("complete", out, err, code)
     if mutation:  # a nonzero exit cannot prove that the mutation did not happen
         return Result("unknown", out, err, code)
-    if transport and code == 255:
-        authentication = any(text in err.lower() for text in AUTH_TEXT)
-        return Result("auth_required" if authentication else "unavailable", out, err, code)
-    return Result("failed", out, err, code)
+    return Result("unavailable" if transport and code == 255 else "failed", out, err, code)
 
 
 def master_status(host: str, ssh: str = "ssh", timeout: float = 10) -> tuple[str, str]:
     """(state, detail) from the local control socket, never a dial; logging in cures only "none".
 
+    -oProxyCommand=false is what keeps it from dialing: `ssh -O check` goes on to a fresh
+    connection when a master accepts the check but does not answer it.
     The state is running, none, not_configured (no usable ControlPath), ssh_missing,
     inaccessible (local permission denial), timeout or unavailable (another check failure).
     """
     try:
         done = subprocess.run(
-            [ssh, "-O", "check", "-oBatchMode=yes", host],
+            [ssh, "-O", "check", "-oBatchMode=yes", "-oProxyCommand=false", host],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=timeout,
@@ -359,20 +355,26 @@ def run_program(
 
 
 def check(result: Result, action: str) -> Result:
-    """The result when complete; else ShkError 5 (unknown), 1 (failed) or 4 (unreachable)."""
+    """The result when complete; else ShkError 1 (failed) or 4 (unreachable, timeout).
+
+    The caller of a mutation settles its unknown result before this.
+    """
     if result.status == "complete":
         return result
     tail, shk = result.stderr.strip()[-2000:], sites.command(result.site)
-    if result.status == "unknown":
-        raise ShkError(
-            EXIT_UNKNOWN,
-            "unknown_outcome",
-            f"{action}: dispatched, outcome unknown. {tail}".strip(),
-            hint=f"wait at least 60 s, then run {shk} status; never resubmit blind",
-        )
     if result.status == "failed":
         raise ShkError(
             EXIT_LOCAL, "remote_failed", f"{action}: exit {result.returncode}. {tail}".strip()
+        )
+    if result.status == "timeout":  # a slow read, or a dead link behind a live master
+        raise ShkError(
+            EXIT_UNREACHABLE,
+            "timeout",
+            f"{action}: no complete reply within the timeout. {tail}".strip(),
+            hint=f"run {shk} doctor --remote; if that times out too, the connection behind the "
+            "master is dead: ask the user to close it with ssh -O exit HOST and to open it again; "
+            "if doctor --remote answers, retry once after a minute, then raise command_timeout in "
+            "the project config",
         )
     raise ShkError(
         EXIT_UNREACHABLE,

@@ -201,7 +201,8 @@ class MarloweArgv(OnMarlowe, Flow):
         code, out = self.submit("--dry-run")
         self.assertEqual((code, out["error"]), (3, "sbatch_directive"))
         self.assertIn("#SBATCH --account=marlowe-m000000 is reserved to shk", out["message"])
-        self.assertIn("use the shk --site marlowe submit command line", out["hint"])
+        self.assertIn("the shk --site marlowe submit command line", out["hint"])
+        self.assertIn("the account comes from the project configuration", out["hint"])
 
 
 class MarloweAccount(OnMarlowe, Flow):
@@ -352,27 +353,23 @@ class TestBeforeSubmit(OnMarlowe, Flow):
     def test_a_lost_test_is_exit_4_and_dispatches_no_submit(self):
         real, programs = executor.run_program, []
 
-        def lose_the_test(status):
-            def run_program(ex, name, args=(), **options):
-                programs.append(name)
-                if name == "preflight":
-                    lost = "Connection closed by 192.0.2.1 port 22\n"
-                    return executor.Result(status, "", lost, 255, site=ex.site)
-                return real(ex, name, args, **options)
-
-            return patch.object(executor, "run_program", run_program)
+        def lose_the_test(ex, name, args=(), **options):
+            programs.append(name)
+            if name == "preflight":
+                lost = "Connection closed by 192.0.2.1 port 22\n"
+                return executor.Result("unavailable", "", lost, 255, site=ex.site)
+            return real(ex, name, args, **options)
 
         hint = "run shk --site marlowe doctor"
-        for status in ("unavailable", "auth_required"):
-            programs.clear()
-            with self.subTest(status=status), lose_the_test(status):
-                code, out = self.submit()
-                self.assertEqual((code, out["error"], out["hint"]), (4, status, hint), out)
-                self.assertEqual(programs, ["query", "preflight"])  # no submit.sh
-        self.config(command_timeout=2)
+        with patch.object(executor, "run_program", lose_the_test):
+            code, out = self.submit()
+        self.assertEqual((code, out["error"], out["hint"]), (4, "unavailable", hint), out)
+        self.assertEqual(programs, ["query", "preflight"])  # no submit.sh
+        self.config(command_timeout=10)  # also covers starting the fakes on a busy machine
         with patch.dict(os.environ, FAKE_SBATCH_HANG="30"):  # the test-only sbatch never returns
             code, out = self.submit()
-        self.assertEqual((code, out["error"], out["hint"]), (4, "timeout", hint), out)
+        self.assertEqual((code, out["error"]), (4, "timeout"), out)
+        self.assertTrue(out["hint"].startswith(f"{hint} --remote; "), out)
         tested, submitted = self.sbatch_calls()
         self.assertEqual((len(tested), submitted), (1, []))
         self.assertEqual(self.slurm.state()["jobs"], [])

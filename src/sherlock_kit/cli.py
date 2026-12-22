@@ -43,7 +43,7 @@ from sherlock_kit import (
 )
 from sherlock_kit import config as project_config
 from sherlock_kit import executor as executors
-from sherlock_kit.errors import EXIT_ANOMALY, EXIT_LOCAL, EXIT_OK, Outcome, ShkError
+from sherlock_kit.errors import EXIT_ANOMALY, EXIT_LOCAL, EXIT_OK, Outcome, ShkError, nonempty
 
 MODULES: tuple[ModuleType, ...] = (
     doctor,
@@ -123,12 +123,14 @@ class Context:
         missing = list(keys) if found is None else [key for key in keys if not getattr(found, key)]
         if found is None or missing:
             start = self.project_dir or self.cwd or os.getcwd()
-            where = found.path if found else f"pyproject.toml/sherlock-kit.toml at or above {start}"
+            place = "in" if self.project_dir else "at or above"
+            where = found.path if found else f"pyproject.toml/sherlock-kit.toml {place} {start}"
             raise ShkError(
                 EXIT_LOCAL,
                 "config_required",
                 f"{where}: missing {', '.join(missing)}",
-                hint=f"add {', '.join(missing)} to [tool.sherlock-kit] (or pass --project-dir)",
+                hint=f"add {', '.join(missing)} to [tool.sherlock-kit] in pyproject.toml or to the "
+                "top level of sherlock-kit.toml (or pass --project-dir)",
             )
         return found
 
@@ -161,7 +163,10 @@ def build_parser(modules: Sequence[ModuleType] = MODULES) -> argparse.ArgumentPa
         "--version", action="store_true", help="print the version and where it came from"
     )
     parser.add_argument(
-        "--project-dir", metavar="DIR", help="read the config from DIR (default: search upward)"
+        "--project-dir",
+        type=nonempty,
+        metavar="DIR",
+        help="read the config from DIR (default: search upward)",
     )
     parser.add_argument(
         "--executor",
@@ -224,6 +229,9 @@ def main(
             "hint": "report this with the traceback printed on stderr",
         }
         text, code = _render(error, EXIT_LOCAL), EXIT_LOCAL
-    sys.stdout.write(text)
-    sys.stdout.flush()
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except BrokenPipeError:  # `| head` has read enough; the flush at exit must not fail again
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return code

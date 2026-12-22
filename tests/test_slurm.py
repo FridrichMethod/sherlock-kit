@@ -30,8 +30,8 @@ READ = (
 )
 
 
-def q(job, state="PENDING", partition="normal", name=N):
-    return f"{job}|{state}|{partition}|{name}"
+def q(job, state="PENDING", partition="normal", name=N, submitted="2026-10-10T12:00:00"):
+    return f"{job}|{state}|{partition}|{submitted}|{name}"
 
 
 def a(
@@ -44,9 +44,10 @@ def a(
     exit_code="0:0",
     partition="normal",
     name=N,
+    submitted="2026-10-10T12:00:00",
 ):
     return (
-        f"{job}|{state}|{partition}|{elapsed}|{cpus}|{tres}|2026-10-10T12:00:00|{restart}"
+        f"{job}|{state}|{partition}|{elapsed}|{cpus}|{tres}|{submitted}|{restart}"
         f"|{exit_code}|{name}"
     )
 
@@ -174,7 +175,7 @@ class ParsingTests(unittest.TestCase):
         )
         self.assertEqual(ran([q("5_[1-2]", "RUNNING")]), [False])
 
-    def test_rows_attribution_filter_and_truncation(self):
+    def test_rows_attribution_and_filter(self):
         rows = slurm.parse_rows(
             [q("5", name="odd|name"), "short"],
             [a("x1"), a("1", name="other"), a("2")],
@@ -184,12 +185,13 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(
             ([r.base for r in rows.by_name[N]], rows.by_name["odd|name"][0].state), ([2], "PENDING")
         )
-        self.assertEqual((rows.malformed[N], rows.malformed[None], rows.truncated), (1, 1, False))
-        many = [a(str(i), name="shk.foo-bar.t.0123456789") for i in range(1, slurm.MAX_ROWS + 1)]
+        self.assertEqual((rows.malformed[N], rows.malformed[None]), (1, 1))
         rows = slurm.parse_rows(
-            [], [*many, a("9", name="shk.foo.t.1")], lambda name: name.startswith("shk.foo.")
+            [],
+            [a("8", name="shk.foo-bar.t.0123456789"), a("9", name="shk.foo.t.1")],
+            lambda name: name.startswith("shk.foo."),
         )
-        self.assertEqual((rows.by_name, rows.truncated), ({}, True))
+        self.assertEqual(list(rows.by_name), ["shk.foo.t.1"])
 
     def test_occupancy_fixed_width_rows(self):
         def row(user, state, tres):
@@ -274,7 +276,6 @@ class ResolveTests(unittest.TestCase):
             # Pending, requeued and unknown states are not running yet: the name stays owned.
             ("live", "pending"): (
                 "PENDING",
-                "REQUEUED",
                 "REQUEUE_HOLD",
                 "REQUEUE_FED",
                 "SPECIAL_EXIT",
@@ -296,6 +297,22 @@ class ResolveTests(unittest.TestCase):
                             (expected, 1, {state: 1}),
                         )
 
+    def test_a_requeued_row_is_pending_in_squeue_and_an_ended_attempt_in_accounting(self):
+        row = a("100", "REQUEUED")
+        for queue, state, kind in (
+            ([q("100", "REQUEUED")], "live", "pending"),
+            ([], "failed", "failed"),
+        ):
+            with self.subTest(queue=queue):
+                result = resolve(queue, [row])
+                tasks = result["current"]["tasks"]
+                self.assertEqual(
+                    (result["state"], tasks[kind], tasks["by_state"]), (state, 1, {"REQUEUED": 1})
+                )
+                self.assertEqual(result["current"]["cost"]["final"], state == "failed")
+        array = resolve(acct=[a("300_0"), a("300_1"), a("300_2", "REQUEUED")])
+        self.assertEqual((array["state"], array["current"]["tasks"]["failed"]), ("failed", 1))
+
     def test_newest_job_is_current_and_older_jobs_are_history(self):
         result = resolve(acct=[a("100", "FAILED", exit_code="1:0"), a("200")])
         self.assertEqual((result["state"], result["current"]["job_id"]), ("done", "200"))
@@ -308,6 +325,64 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(
             (both["state"], both["current"]["anomalies"]), ("live", ["duplicate_live"])
         )
+
+    def test_the_newest_submission_is_current_after_the_job_id_counter_wraps(self):
+        old = a("67043327", "FAILED", exit_code="1:0")
+        rerun = a("5", submitted="2026-10-11T12:00:00")
+        result = resolve(acct=[rerun, old])
+        self.assertEqual((result["state"], result["current"]["job_id"]), ("done", "5"))
+        self.assertEqual([job["job_id"] for job in result["history"]], ["67043327"])
+
+    def test_squeue_gives_the_submission_time_of_a_job_that_accounting_does_not_list(self):
+        first, second, third = (f"2026-10-{day}T12:00:00" for day in (10, 11, 12))
+        done = a("100", submitted=first)
+        held = q("67043327", "CANCELLED", submitted=first)  # a windowed sacct never lists it
+        for case, queue, acct, expected in (
+            (
+                "rerun cancelled while held",
+                [q("200", "CANCELLED", submitted=second)],
+                [done],
+                ("failed", "200"),
+            ),
+            (
+                "rerun of a job cancelled while held, after the job ids wrapped",
+                [held, q("5", "RUNNING", submitted=second)],
+                [a("5", "RUNNING", submitted=second)],
+                ("live", "5"),
+            ),
+            ("neither is listed", [held, q("5", submitted=second)], [], ("live", "5")),
+            (
+                "ended before accounting lists it",
+                [q("200", "COMPLETED", submitted=second)],
+                [done],
+                ("done", "200"),
+            ),
+            (
+                "a requeue is no new submission",
+                [q("100", submitted=third)],
+                [a("100", "PREEMPTED", submitted=first), a("200", submitted=second)],
+                ("live", "200"),
+            ),
+            (
+                "nor is that of one array element",
+                [q("100_0", submitted=first), q("100_1", "REQUEUE_HOLD", submitted=third)],
+                [a("200", submitted=second)],
+                ("live", "200"),
+            ),
+            (
+                "accounting does not know the time",
+                [q("100", "COMPLETED", submitted=second)],
+                [a("100", submitted="Unknown"), a("200", submitted=first)],
+                ("done", "100"),
+            ),
+        ):
+            with self.subTest(case=case):
+                result = resolve(queue, acct)
+                self.assertEqual((result["state"], result["current"]["job_id"]), expected)
+                self.assertEqual(result["history"][0]["submitted"], f"{first}Z")
+        unknown = resolve([q("200", submitted="N/A")], [a("100", submitted="")])
+        self.assertEqual(unknown["current"]["job_id"], "200")
+        self.assertIsNone(unknown["history"][0]["submitted"])
 
     def test_arrays_throttle_aggregates_and_counts(self):
         live = current(
@@ -336,6 +411,33 @@ class ResolveTests(unittest.TestCase):
             (explicit["tasks"]["by_state"], explicit["cost"]["cpu_seconds"]),
             ({"CANCELLED": 1, "COMPLETED": 1}, 120),
         )
+
+    def test_the_emptied_record_of_a_cancelled_remainder_is_no_task(self):
+        """squeue keeps the array record as a bare N once its pending tasks are cancelled."""
+        keys = ("count", "completed", "failed", "running", "missing")
+
+        def counts(result):
+            return [result["current"]["tasks"][key] for key in keys]
+
+        rest = a("300_[2-4]", "CANCELLED", elapsed=0, cpus=0, tres="")
+        done = [a("300_0"), a("300_1")]
+        partly = resolve([q("300", "CANCELLED")], [*done, rest], spec=(300, 5))  # 0 left squeue
+        self.assertEqual((partly["state"], counts(partly)), ("failed", [5, 2, 3, 0, 0]))
+        # Slurm sorts by partition first, so the record can follow the row of a running task 0.
+        running = resolve(
+            [q("300_0", "RUNNING"), q("300", "CANCELLED", "owners")],
+            [a("300_0", "RUNNING"), a("300_1"), rest],
+            spec=(300, 5),
+        )
+        self.assertEqual((running["state"], counts(running)), ("live", [5, 1, 3, 1, 0]))
+        based_on_1 = resolve(
+            [q("300", "CANCELLED")], [a("300_[1-3]", "CANCELLED", elapsed=0, cpus=0, tres="")]
+        )
+        self.assertEqual(counts(based_on_1), [None, 0, 3, 0, None])
+        # Neither a spec nor an aggregate row tells which tasks were cancelled.
+        unseen = resolve([q("300", "CANCELLED")], done)
+        self.assertEqual((unseen["state"], counts(unseen)), ("failed", [None, 2, 0, 0, None]))
+        self.assertFalse(unseen["current"]["cost"]["final"])
 
     def test_cost_is_final_only_once_sacct_holds_the_deciding_terminal_state(self):
         lagging = current([q("100", "COMPLETED")], [a("100", "RUNNING", elapsed=30)])

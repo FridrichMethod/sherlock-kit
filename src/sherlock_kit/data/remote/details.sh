@@ -14,7 +14,9 @@ specs() { # NAME RUN_DIR: count the spec files, print the newest NAME.<jobid>.js
         [ -f "$f" ] || continue
         n=$((n + 1)) id=${f%.json}
         id=${id##*.}
-        case $id in "" | *[!0-9]*) ;; *) [ "$id" -le "$best" ] || best=$id ;; esac
+        case $id in "" | *[!0-9]*) continue ;; esac
+        # By time, not by id: job ids start again at FirstJobId once MaxJobId is reached.
+        if [ "$best" -eq 0 ] || [ -n "$(find "$f" -newer "$2/.shk/$1.$best.json")" ]; then best=$id; fi
     done
     printf "SHK_S|%s|%s\n" "$1" "$n"
     [ "$best" -eq 0 ] || printf "SHK_SPEC|%s|%s|%s\n" "$1" "$best" "$(head -c 65536 "$2/.shk/$1.$best.json" | tr "\n" " ")"

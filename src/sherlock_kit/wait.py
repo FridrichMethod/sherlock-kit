@@ -9,12 +9,15 @@ earlier wait). After each read it decides, in this order:
 - anomaly (exit 6): the read is exit 6; names holds the names whose current job has anomalies;
 - failed: with --task or --name, a listed name is failed now, at any read, the first included (so
   a job that fails before the first read counts); with --all, a name is failed now that an earlier
-  read of this wait saw live (an older failure that --all finds never counts);
+  read of this wait saw live (an older failure that --all finds never counts); with either, a
+  name whose current job was pending at the previous read is no longer live, and this read
+  shows that job neither as current nor in history: squeue has forgotten a job that was
+  cancelled before it was eligible, which a windowed sacct never lists;
 - settled: no listed name is live (a selection without a live name, and with --task or --name
   without a failed one, settles at the first read);
-- max_pending (with --max-pending): a live name whose current job had no running task at every
-  read since the wait first read it so, for at least that long on Context.clock; a read with a
-  running task resets the name;
+- max_pending (with --max-pending): a live name whose current job was pending, without a running
+  task, at every read since the wait first read it so, for at least that long on Context.clock; a
+  read with a running task resets the name;
 - changed (with --wake-on): a name had a requested event since the previous read of this wait,
   with the same current job id at both reads: a running task after none (start), more failed
   tasks (task-failed), or a higher max_restart or more tasks in REQUEUE_HOLD (requeue); the
@@ -77,7 +80,8 @@ def register(subparsers: Subparsers) -> None:
     parser.add_argument(
         "--max-pending",
         metavar="DUR",
-        help="at least 1m: end when a live name has had no running task for this long",
+        help="at least 1m: end when a live name's current job has been pending, without a running "
+        "task, for this long",
     )
     parser.add_argument(
         "--wake-on",
@@ -112,7 +116,8 @@ class _Watch:
     listed: bool  # --task or --name: every failed name counts; --all: only one seen live
     wake_on: frozenset[str] = frozenset()  # the requested EVENTS
     seen_live: set[str] = field(default_factory=set)
-    idle_since: dict[str, datetime] = field(default_factory=dict)  # live without a running task
+    # (name, current job id), pending without a running task -> the first read that showed it so
+    idle_since: dict[tuple[str, str], datetime] = field(default_factory=dict)
     observed: list[tuple[Any, ...]] | None = None  # what the backoff compares, per name
     delay: timedelta = timedelta(0)
     previous: dict[str, Any] = field(default_factory=dict)  # name -> current of the last read
@@ -154,17 +159,21 @@ class _Watch:
         ]
         live = [entry for entry in entries if entry["state"] == "live"]
         self.seen_live.update(entry["name"] for entry in live)
+        shown = {job["job_id"] for e in entries for job in (e["current"], *e["history"]) if job}
+        judged = {entry["name"] for entry in entries if entry["state"] in ("live", "failed")}
+        failed += [name for name, job in self.idle_since if job not in shown and name not in judged]
         if failed:
             return "failed", failed
         if not live:
             return "settled", []
-        self.idle_since = {
-            entry["name"]: self.idle_since.get(entry["name"], now)
+        idle = [
+            (entry["name"], entry["current"]["job_id"])
             for entry in live
-            if not entry["current"]["tasks"]["running"]
-        }
+            if entry["current"]["tasks"]["pending"] and not entry["current"]["tasks"]["running"]
+        ]
+        self.idle_since = {job: self.idle_since.get(job, now) for job in idle}
         limit = self.max_pending or timedelta.max
-        stuck = [name for name, since in self.idle_since.items() if now - since >= limit]
+        stuck = [name for (name, _), since in self.idle_since.items() if now - since >= limit]
         if stuck:
             return "max_pending", stuck
         if self.events:

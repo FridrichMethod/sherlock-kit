@@ -230,12 +230,14 @@ class FieldSeparators(unittest.TestCase):
         ctx = SimpleNamespace(executor=lambda: SimpleNamespace(command_timeout=30))
         # Read as two records, job 44 would match alone, cut short at its comment.
         record = f"JobId=44 UserId=demo(1000) Comment=x{separator}JobId=45 UserId=root(0)"
-        with (
-            replying(f"SHK_DATA|{record}\nSHK_RC 0\nSHK_END\n"),
-            self.assertRaises(ShkError) as caught,
-        ):
-            allocation.matching_record(allocation.Collector(ctx), "job", "44")
-        self.assert_error(caught, 1, "allocation_invalid")
+        with replying(f"SHK_DATA|{record}\nSHK_RC 0\nSHK_END\n"):
+            if ord(separator[0]) < 32:
+                with self.assertRaises(ShkError) as caught:
+                    allocation.matching_record(allocation.Collector(ctx), "job", "44")
+                self.assert_error(caught, 1, "allocation_invalid")
+            else:
+                raw, fields = allocation.matching_record(allocation.Collector(ctx), "job", "44")
+                self.assertEqual((raw, fields["Comment"]), (record, f"x{separator}JobId=45"))
         # Read as two rows, PID 8 would be a member of step 44.0.
         table = f"PID JOBID STEPID LOCALID GLOBALID\n7 44 0 0 0{separator}8 44 0 1 1"
 

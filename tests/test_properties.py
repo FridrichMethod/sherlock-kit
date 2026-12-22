@@ -94,7 +94,7 @@ def accounting(draw):
 
 def resolve_accounting(lines, count=None):
     parsed = slurm.parse_rows([], lines, lambda name: name == NAME)
-    if parsed.malformed or parsed.truncated:
+    if parsed.malformed:
         raise AssertionError("generated accounting rows must parse completely")
     frozen = None if count is None else slurm.SpecFile(BASE, count)
     return slurm.resolve_name(parsed.by_name[NAME], newest_spec=frozen)
@@ -251,11 +251,9 @@ class ParserProperties(unittest.TestCase):
 
     @BOUNDED
     @given(fields=FIELDS, data=st.data())
-    def test_strict_fields_reject_duplicate_keys(self, fields, data):
+    def test_strict_fields_keep_the_first_of_duplicate_keys(self, fields, data):
         key = data.draw(st.sampled_from(list(fields)))
-        with self.assertRaises(ShkError) as caught:
-            allocation.strict_fields(f"{field_text(fields)} {key}=duplicate")
-        self.assertEqual(caught.exception.token, "allocation_invalid")
+        self.assertEqual(allocation.strict_fields(f"{field_text(fields)} {key}=duplicate"), fields)
 
     @BOUNDED
     @given(

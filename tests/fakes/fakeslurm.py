@@ -10,10 +10,12 @@ name or a comma-separated list. A restart has started once its elapsed time is a
 
 Live Sherlock facts modelled: array tasks that never started (throttle-held) have no sacct
 row and show in squeue as one N_[a-b%t] PENDING aggregate (reason JobArrayTaskLimit, which
-shk does not read); started tasks are N_k rows with distinct JobIDRaw, except the last task
-to leave the array, which keeps N (query.sh does not ask for JobIDRaw, so the quirk cannot
-confuse the parser); --duplicates prints one row per restart (Restarts 0, 1, ...); squeue
--t all forgets a finished job after MinJobAge; sbatch --parsable prints N or N;cluster;
+shk does not read), into which squeue also folds the requeued and held tasks of the array,
+unless --array asks for one row per task; started tasks are N_k rows
+with distinct JobIDRaw, except the last task to leave the array, which keeps N (query.sh does
+not ask for JobIDRaw, so the quirk cannot confuse the parser); --duplicates prints one row per
+restart (Restarts 0, 1, ...); squeue -t all forgets a finished job after MinJobAge; sbatch
+--parsable prints N or N;cluster;
 slurmdbd refuses sacct windows wider than 31 days; an accounting row that never started has
 AllocCPUS 0; without SLURM_BITSTR_LEN in its environment, squeue cuts the %i of an N_[...]
 aggregate to its first 31 bytes, so a fragmented pending set loses its closing bracket
@@ -32,7 +34,7 @@ exit 1), FAKE_SBATCH_HANG (queued, then sleep that many seconds), FAKE_SBATCH_CL
 FAKE_SBATCH_STDOUT (queued; when set, printed verbatim instead of the id),
 FAKE_SBATCH_STDOUT_HEX (queued; the bytes that these hex digits name are the stdout, so a test
 can print non-ASCII bytes whatever its own locale), FAKE_SBATCH_QUEUED_RC (queued, the id or
-either stdout knob printed, exit that code: the sbatch --wait shape), FAKE_SCANCEL_RC. Every
+either stdout knob printed, exit that code), FAKE_SCANCEL_RC. Every
 call is recorded with the SBATCH_/SLURM_/SQUEUE_/SACCT_/SCANCEL_ variables it saw. FakeSlurm is
 the test-side API.
 
@@ -55,7 +57,8 @@ import time
 from pathlib import Path
 
 BIN = Path(__file__).resolve().with_name("bin")
-LIVE = {"PENDING", "RUNNING", "SUSPENDED", "COMPLETING", "CONFIGURING", "REQUEUED"}
+PENDING = {"PENDING", "REQUEUED", "REQUEUE_HOLD"}  # Slurm: flags on the base state PENDING
+LIVE = {"RUNNING", "SUSPENDED", "COMPLETING", "CONFIGURING", *PENDING}
 VALUE_FLAGS = ("-u", "-t", "-p", "-o", "-O", "-S", "-E")
 MIN_JOB_AGE = 300  # seconds slurmctld keeps a finished job (counted from submission here)
 MAX_WINDOW_DAYS = 31  # Sherlock's slurmdbd: "Too wide of a date range in query" beyond this
@@ -164,13 +167,22 @@ class FakeSlurm:
 
         _locked(self.path, change)
 
-    def requeue(self, job_id, index=0):
-        """Preempt and requeue task index: one more restart row, pending again."""
+    def requeue(self, job_id, index=0, held=False):
+        """Preempt and requeue task index: one more restart row, pending again (or held)."""
 
         def change(state):
             task = _job(state, job_id)["tasks"][index]
             task[-1].update(state="PREEMPTED", elapsed=30)
-            task.append(_restart("PENDING", task[-1]["cpus"]))
+            task.append(_restart("REQUEUE_HOLD" if held else "PENDING", task[-1]["cpus"]))
+
+        _locked(self.path, change)
+
+    def forget(self, job_id):
+        """Drop a job from both sources, as Slurm does with one cancelled before it was eligible:
+        a windowed sacct never lists it, and squeue only until MinJobAge."""
+
+        def change(state):
+            state["jobs"].remove(_job(state, job_id))
 
         _locked(self.path, change)
 
@@ -237,12 +249,20 @@ def _partition(job, restart, queue):
     return job["partition"]
 
 
-def _queue_entries(job):
-    """(squeue %i, newest restart) per line: started tasks one by one, the rest as N_[...]."""
+def _submitted(job):
+    """The submission time as Slurm prints it: in the time zone of the caller (TZ)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(job["submit"]))
+
+
+def _queue_entries(job, each):
+    """(squeue %i, newest restart) per line: one per task, but the pending ones of an array that
+    still has unstarted tasks are one N_[...] line, unless each (--array) is set."""
     newest = [task[-1] for task in job["tasks"]]
     if not job["array"]:
         return [(str(job["id"]), newest[0])]
-    waiting = [i for i, task in enumerate(job["tasks"]) if _never_started(task)]
+    waiting = []
+    if not each and any(_never_started(task) for task in job["tasks"]):
+        waiting = [i for i, top in enumerate(newest) if top["state"] in PENDING]
     entries = [(f"{job['id']}_{i}", top) for i, top in enumerate(newest) if i not in waiting]
     if waiting:
         throttle = job["array"]["throttle"]
@@ -250,7 +270,7 @@ def _queue_entries(job):
         aggregate = f"{job['id']}_[{span}]"
         if "SLURM_BITSTR_LEN" not in os.environ:
             aggregate = aggregate[: FORMAT_STRING_SIZE - 1]
-        entries.append((aggregate, newest[waiting[0]]))
+        entries.append((aggregate, _restart("PENDING")))
     return entries
 
 
@@ -282,14 +302,20 @@ def _format_fields(layout, values):
 def squeue(state, options):
     lines = []
     for job in filter(_in_controller, _selected(state, options)):
-        for job_id, top in _queue_entries(job):
+        for job_id, top in _queue_entries(job, "array" in options):
             if options.get("t") != "all" and top["state"] not in LIVE:
                 continue
             if "O" in options:
                 lines.append(_format_columns(job, top, options["O"]))
                 continue
             partition = _partition(job, top, queue=True)
-            values = {"i": job_id, "T": top["state"], "P": partition, "j": job["name"]}
+            values = {
+                "i": job_id,
+                "T": top["state"],
+                "P": partition,
+                "V": _submitted(job),
+                "j": job["name"],
+            }
             lines.append(_format_fields(options["o"], values))
     return "".join(line + "\n" for line in lines), "", 0
 
@@ -311,7 +337,7 @@ def _acct_rows(job, duplicates):
                 "ElapsedRaw": str(entry["elapsed"]),
                 "AllocCPUS": str(entry["cpus"] if _started(entry) else 0),
                 "AllocTRES": entry["tres"],
-                "Submit": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(job["submit"])),
+                "Submit": _submitted(job),
                 "Restarts": str(restart),
                 "ExitCode": entry["exit"],
             }
@@ -363,7 +389,8 @@ def sbatch(state, options, script):
 
 def test_only(state, options):
     """sbatch --test-only: Slurm's verdict on the request; no job, no state change."""
-    sys.stdin.read()  # the script, which sbatch reads from stdin when no path is given
+    if not sys.stdin.read():  # the script, which sbatch reads from stdin when no path is given
+        return "", "sbatch: error: Batch script is empty!\n", 1
     if os.environ.get("FAKE_SBATCH_TEST_RC"):
         message = os.environ.get("FAKE_SBATCH_TEST_ERR", TEST_REFUSAL)
         return "", message, int(os.environ["FAKE_SBATCH_TEST_RC"])

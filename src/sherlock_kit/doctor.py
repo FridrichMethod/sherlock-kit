@@ -8,7 +8,7 @@ site of the command (cli.Context.site); with an invalid configuration, the defau
 further. Only a site with an instructions file reports site_instructions and warns when it is not
 readable. A site other than Sherlock adds its "site" key after "executor". Exit 0 healthy,
 1 problem, 4 unreachable (also: no usable control master with the ssh executor; a missing data
-master is only a warning).
+master, or an rsync that push and pull cannot use, is only a warning).
 """
 
 from __future__ import annotations
@@ -152,6 +152,12 @@ def handle(args: argparse.Namespace, ctx: Context) -> Outcome:
             problems.append(exc.message)
     if report["executor"] == "ssh":  # a missing ssh shows up as the ssh_missing master state
         report["masters"] = _masters(settings, site, problems, warnings)
+        probe = ["rsync", "--protect-args", "--version"]
+        if executors.LocalExecutor().run(probe, timeout=10).status != "complete":
+            warnings.append(
+                "push and pull need rsync 3.0 or newer (--protect-args) first on PATH; "
+                "the rsync that ships with macOS lacks it"
+            )
     code = EXIT_UNREACHABLE if report["masters"].get("control", "running") != "running" else EXIT_OK
     if args.remote and report["executor"]:
         report["remote"], remote_code = _remote(ctx, problems, warnings)

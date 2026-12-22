@@ -4,6 +4,8 @@ import hashlib
 import io
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ from argparse import Namespace
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from fakes import SRC
 
@@ -43,6 +46,8 @@ DEFAULTS = {
     "signal": None,
     "requeue": None,
     "after_ok": [],
+    "after_corr": [],
+    "cpu_thread_budget": None,
     "run_dir": None,
     "courtesy_ack": False,
     "resubmit": None,
@@ -108,6 +113,7 @@ class GrammarTests(Case):
             {"after_ok": ["11?12"]},
             {"after_ok": ["afterany:11"]},
             {"after_ok": ["11", "12_"]},
+            {"run_dir": ""},
             {"run_dir": "relative/run"},
             {"run_dir": "/scratch/../etc"},
             {"run_dir": "/scratch/%j"},
@@ -190,6 +196,10 @@ class DirectiveTests(Case):
         "--gpus=1",
         "--gpus-per-node=2",
         "--gres=gpu:1",
+        "--tres-per-task=gres/gpu:1",
+        "--mem-per-cpu=2G",
+        "--mem-per-gpu 32G",
+        "--cpus-per-gpu=4",
         "-a 0-3",
         "--array=0-3",
         "-d afterok:1",
@@ -198,6 +208,8 @@ class DirectiveTests(Case):
         "-b now+1hour",
         "-bnow",
         "-Hb now",
+        "--wait",
+        "-W",
         "-J other",
         "--job-name=other",
         "-c 2 -p gpu",
@@ -210,11 +222,15 @@ class DirectiveTests(Case):
         "--exclud=sh01",
         "--depend=afterok:1",
         "--gre=gpu:1",
+        "--tres-p=gres/gpu:1",
+        "--mem-per-c=2G",
+        "--cpus-per-g=4",
         "--job=x",
         "-Hp gpu",
         "-HG 1",
         "-Ha 0-3",
         "-vHx sh01",
+        "-QW",
         "--comment='unbalanced -p gpu",
         "hetjob",
         "packjob",
@@ -231,7 +247,10 @@ class DirectiveTests(Case):
         "#SBATCH --",
         "#SBATCH --acctg-freq=task=60",
         "#SBATCH --gpu-bind=closest",
+        "#SBATCH --cpus-per-task=2 --mem-bind=local --tres-bind=gres/gpu:closest",
+        "#SBATCH --ntasks-per-gpu=1",
         "#SBATCH -op.log",
+        "#SBATCH --wait-all-nodes=1 --wckey=x -Q",
     )
 
     def test_denylisted_directives_in_the_leading_block_are_refused(self):
@@ -240,6 +259,8 @@ class DirectiveTests(Case):
                 body = f"#!/bin/sh\n\n# note\n#SBATCH {directive}\necho\n".encode()
                 error = self.refused(3, "sbatch_directive", body=body)
                 self.assertIn("command line", error.hint)
+                self.assertIn("shk wait replaces --wait", error.hint)
+                self.assertNotIn("account", error.hint)
 
     def test_other_directives_and_lines_sbatch_ignores_are_allowed(self):
         for line in self.ALLOWED:
@@ -310,7 +331,8 @@ class ProfileAndArgvTests(Case):
         self.assertEqual(self.build(array="3", after_ok=["11"]).argv[-1], "--dependency=afterok:11")
         owners = self.build(
             partition="owners",
-            gpus=1,
+            gpus=4,
+            tasks=3,
             constraint="GPU_SKU:H100_SXM5|GPU_SKU:A100",
             signal="B:USR1@60",
             after_ok=["11", "12_3"],
@@ -323,19 +345,28 @@ class ProfileAndArgvTests(Case):
                 cpus,
                 "--requeue",
                 "--open-mode=append",
-                *TAIL,
+                "--ntasks=3",
+                *TAIL[1:],
                 *SINGLE_LOGS,
                 "-G",
-                "1",
+                "4",
                 "--constraint=GPU_SKU:H100_SXM5|GPU_SKU:A100",
                 "--signal=B:USR1@60",
                 EXPORT,
                 "--dependency=afterok:11:12_3,singleton",
             ],
         )
+        frozen = owners.document["resources"]
+        self.assertEqual((frozen["cpus"], frozen["tasks"], frozen["gpus"]), (2, 3, 4))
         self.assertIn("--no-requeue", self.build(partition="owners", requeue=False).argv)
         owners_array = self.build(array="2", partition="owners").argv
         self.assertFalse(any(option.startswith("--dependency") for option in owners_array))
+
+    def test_several_gpus_for_one_task_are_asked_on_one_node(self):
+        single = self.build(partition="owners", gpus=1).argv
+        several = self.build(partition="owners", gpus=4).argv
+        count = single.index("-G") + 1
+        self.assertEqual(several, [*single[:count], "4", "--nodes=1", *single[count + 1 :]])
 
     def test_hold_needs_a_submission_token_that_the_job_sees(self):
         # release compares Slurm Comment with --expect-token: a hold without a token is a dead end
@@ -419,6 +450,18 @@ class ProfileAndArgvTests(Case):
         self.assertEqual(json.loads(self.build().text)["git"], {"head": head, "dirty": False})
         (self.tmp / "job.sh").write_bytes(SCRIPT + b"echo changed\n")
         self.assertEqual(json.loads(self.build().text)["git"], {"head": head, "dirty": True})
+        # git 1.8.3 has neither -C nor --no-optional-locks; the variable asks the same of a new git.
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        (tools / "git").write_text(
+            "#!/bin/sh\n"
+            'case "$1" in -*) echo "Unknown option: $1" >&2; exit 129 ;; esac\n'
+            '[ "$GIT_OPTIONAL_LOCKS" = 0 ] || exit 1\n'
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n'
+        )
+        (tools / "git").chmod(0o700)
+        with patch.dict(os.environ, {"PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}):
+            self.assertEqual(self.build().document["git"], {"head": head, "dirty": True})
 
 
 class CommandLineTests(Case):

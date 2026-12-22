@@ -16,6 +16,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import timedelta
+from functools import partial
 from itertools import pairwise
 
 from fakes import SRC, install_fake_ssh, tripwire_hits
@@ -223,6 +224,61 @@ class WaitOutcomes(WaitFlow):
         self.assert_outcome(reply, "failed", [self.name("later")], reads=3)
         self.assert_status_reply(code, reply, "--all")
 
+    def test_a_pending_job_that_no_source_lists_any_more_is_a_failure(self):
+        self.slurm.add(self.name("a"), "COMPLETED")
+        for selection, task, states in (
+            (("--task", "a"), "a", ["done"]),  # the rerun is gone, the earlier job is current again
+            (("--task", "b"), "b", ["new"]),
+            (("--all",), "b", ["done"]),  # b is not listed at all
+        ):
+            with self.subTest(selection=selection):
+                job = self.slurm.add(self.name(task), "PENDING")
+                changes = [None, partial(self.slurm.forget, job)]
+                code, reply = self.wait(*selection, "--timeout", "2h", changes=changes)
+                self.assertEqual(code, 0)
+                self.assert_outcome(reply, "failed", [self.name(task)], reads=3)
+                self.assertEqual([entry["state"] for entry in reply["names"]], states)
+
+    def test_a_vanished_job_is_no_failure_when_its_name_is_live_again(self):
+        first = self.slurm.add(self.name(), "PENDING")
+        rerun = []
+
+        def replace():
+            self.slurm.forget(first)
+            rerun.append(self.slurm.add(self.name(), "PENDING"))
+
+        changes = [replace, lambda: self.slurm.set(rerun[0], "COMPLETED")]
+        code, reply = self.wait("--task", "a", "--timeout", "2h", changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "settled", reads=3)
+
+    def test_a_job_that_history_shows_has_not_vanished(self):
+        first = self.slurm.add(self.name(), "PENDING")
+
+        def replace():
+            self.slurm.set(first, "CANCELLED")
+            self.slurm.add(self.name(), "COMPLETED")
+
+        code, reply = self.wait("--task", "a", "--timeout", "2h", changes=[replace])
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "settled", reads=2)
+        self.assertEqual([job["state"] for job in reply["names"][0]["history"]], ["failed"])
+
+    def test_a_cancelled_duplicate_of_a_running_job_neither_fails_nor_idles_its_name(self):
+        running = self.slurm.add(self.name(), "RUNNING")
+        duplicate = self.slurm.add(self.name(), "CANCELLED")  # the current job, until forgotten
+
+        def finish():
+            self.slurm.forget(duplicate)
+            self.slurm.set(running, "COMPLETED")
+
+        code, reply = self.wait(
+            *("--task", "a", "--timeout", "2h", "--interval", "1m", "--max-pending", "2m"),
+            changes=[None, None, finish],
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "settled", reads=4)
+
     def test_an_anomaly_ends_the_wait_with_exit_6(self):
         first = self.slurm.add(self.name("a"), "RUNNING")
         self.slurm.add(self.name("b"), "RUNNING")
@@ -306,6 +362,30 @@ class WaitOutcomes(WaitFlow):
         self.assertEqual(reply["queried_at"], iso(1260))
         self.assertEqual(reply["names"][0]["current"]["anomalies"], [])
 
+    def test_a_new_job_under_the_name_resets_max_pending(self):
+        job = self.slurm.add(self.name(), "PENDING")
+        added = []
+
+        def replace():
+            self.slurm.set(job, "CANCELLED")
+            added.append(self.slurm.add(self.name(), "PENDING"))
+
+        code, reply = self.wait(
+            "--task",
+            "a",
+            "--timeout",
+            "4h",
+            "--max-pending",
+            "20m",
+            changes=[None, replace, None, None, None],
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "max_pending", [self.name()], reads=6)
+        # The new job is idle since its first read at 960 s, not since the first job's at 60 s.
+        self.assertEqual(self.sleeps, [60, 300, 600, 300, 600, 300])
+        self.assertEqual(reply["queried_at"], iso(960 + 1200))
+        self.assertEqual(reply["names"][0]["current"]["job_id"], str(added[0]))
+
     def test_timeout_reads_once_more_at_the_deadline(self):
         self.slurm.add(self.name(), "PENDING")
         code, reply = self.wait("--task", "a", "--timeout", "12m", changes=[None, None])
@@ -359,6 +439,26 @@ class WaitCadence(WaitFlow):
         self.assertEqual(code, 0)
         self.assert_outcome(reply, "settled", reads=8)
         self.assertEqual(self.sleeps, [60, 300, 600, 1200, 1800, 1800, 300, 300])
+
+    def test_running_work_and_the_earliest_bound_pace_a_wait_over_several_names(self):
+        self.slurm.add(self.name("a"), "PENDING")
+        b = self.slurm.add(self.name("b"), "RUNNING", partition="owners")  # requeue is expected
+        code, reply = self.wait(
+            "--task",
+            "a",
+            "--task",
+            "b",
+            "--timeout",
+            "4h",
+            "--max-pending",
+            "20m",
+            changes=[None, lambda: self.slurm.requeue(b), None, None],
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "max_pending", [self.name("a")], reads=5)
+        # The delay stays 300 s while b runs. The last sleep is cut from 600 s to the bound of a,
+        # idle since 60 s, not to that of b, idle since 660 s.
+        self.assertEqual(self.sleeps, [60, 300, 300, 300, 300])
 
     def test_a_change_without_a_running_task_resets_the_delay(self):
         job = self.slurm.add(self.name(), "PENDING", "PENDING")

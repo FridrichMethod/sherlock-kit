@@ -2,8 +2,7 @@
 
 push: rsync -rlt LOCAL/ into data_host:REMOTE/ (below remote_root unless --anywhere); it never
 deletes. -t keeps the local modification times, so a re-push skips unchanged files instead of
-rewriting them (and refreshing their scratch purge clock); pushed files that are old locally can
-therefore be purge-eligible on scratch soon after the push.
+rewriting them (and refreshing their scratch purge clock).
 
 pull: read REMOTE/SHA256SUMS through the control host (data/remote/manifest.sh); it must list every
 regular file under REMOTE except SHA256SUMS and .shk* entries, and a REMOTE that find cannot list
@@ -23,6 +22,7 @@ the digest of the SHA256SUMS it just read with the receipt, reads no file of LOC
 validator, and so rests on the receipt of the earlier pull.
 
 manifest: write DIR/SHA256SUMS locally (inside jobs, no network), sha256sum-compatible and sorted.
+A file named SHA256SUMS is never listed, at any depth; `skipped` names the ones below DIR's top.
 
 The DTN refuses options that alter its restricted rsync server command. Pull's --chmod=Du+rwx is
 receiver-local: it keeps incoming directories writable without changing file permissions or the
@@ -53,7 +53,15 @@ from typing import TYPE_CHECKING, Any
 
 from sherlock_kit import __version__, executor, sites
 from sherlock_kit.config import ProjectConfig
-from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNREACHABLE, Outcome, ShkError
+from sherlock_kit.errors import (
+    EXIT_LOCAL,
+    EXIT_REFUSED,
+    EXIT_UNREACHABLE,
+    Once,
+    Outcome,
+    ShkError,
+    nonempty,
+)
 
 if TYPE_CHECKING:
     from sherlock_kit.cli import Context
@@ -223,11 +231,19 @@ def _read_manifest(control: executor.Executor, remote: str) -> tuple[str, int]:
 def _check_complete(remote: str, count: int, listed: int) -> None:
     if count == listed:
         return
+    if count < listed:
+        hint = (
+            "SHA256SUMS lists files that are not there as regular files: find out which before "
+            "rewriting it. Restore or recompute a lost output; only a temporary file that the "
+            "manifest command itself listed may be dropped"
+        )
+    else:
+        hint = "list every regular file except SHA256SUMS and .shk* entries; " + MANIFEST_HINT
     raise ShkError(
         EXIT_LOCAL,
         "manifest_incomplete",
         f"{remote} holds {count} regular files; SHA256SUMS lists {listed}",
-        hint="list every regular file except SHA256SUMS and .shk* entries; " + MANIFEST_HINT,
+        hint=hint,
     )
 
 
@@ -284,11 +300,6 @@ def _validate(settings: ProjectConfig, name: str, stage: Path) -> None:
 
 
 # Paths -------------------------------------------------------------------------------------------
-
-
-def _settings(ctx: Context) -> ProjectConfig:
-    """The configuration or the site's defaults; a --site of another site is site_mismatch."""
-    return ctx.settings
 
 
 def _remote(path: str) -> str:
@@ -409,58 +420,6 @@ def _prune(directory: Path, files: set[str], directories: set[str], prefix: str 
             os.unlink(entry.path)
 
 
-def _writable_directories(directory: Path, parent_fd: int | None = None) -> None:
-    """Give owner rwx back to the stage directories that lack it, and touch nothing else.
-
-    An interrupted pull of a readonly source by an older shk (without --chmod=Du+rwx) leaves
-    them; an ordinary pull issues no chmod, so filesystems that refuse chmod work. The stage is
-    promoted onto LOCAL, so a directory another user owns (one planted in a shared parent) is
-    refused. Modes are otherwise left alone: rsync applies the source directory modes anyway.
-    Opening each child relative to its parent's descriptor with O_NOFOLLOW avoids chmodding a
-    symlink target; files are never opened or chmodded by this pass.
-    """
-    try:
-        fd = os.open(
-            directory if parent_fd is None else directory.name,
-            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-            dir_fd=parent_fd,
-        )
-    except OSError as error:
-        raise ShkError(
-            EXIT_REFUSED,
-            "stage_untrusted",
-            f"Cannot open private stage directory {directory}: {error}",
-        ) from None
-    try:
-        info = os.fstat(fd)
-        if info.st_uid != os.geteuid():
-            raise ShkError(
-                EXIT_REFUSED,
-                "stage_untrusted",
-                f"Private stage directory {directory} belongs to another user",
-                hint="remove it if it is yours (an id-mapped filesystem can show another owner); a new stage is not checked",
-            )
-        mode = stat.S_IMODE(info.st_mode)
-        wanted = mode | 0o700
-        if wanted != mode:
-            try:
-                os.fchmod(fd, wanted)
-            except OSError as error:
-                raise ShkError(
-                    EXIT_LOCAL,
-                    "stage_unwritable",
-                    f"Cannot restore owner access on stage directory {directory}: {error}",
-                    hint="remove the stage directory and pull again",
-                ) from None
-        with os.scandir(fd) as scan:
-            found = list(scan)
-        for entry in found:
-            if entry.is_dir(follow_symlinks=False):
-                _writable_directories(directory / entry.name, fd)
-    finally:
-        os.close(fd)
-
-
 def _prepare_stage(stage: Path, entries: dict[str, str]) -> None:
     """The private stage, keeping what an earlier attempt fetched for this manifest and nothing else.
 
@@ -470,8 +429,17 @@ def _prepare_stage(stage: Path, entries: dict[str, str]) -> None:
     try:
         stage.mkdir(mode=0o700)
     except FileExistsError:
-        # Only a stage that already existed can be planted or left readonly; a new one is ours.
-        _writable_directories(stage)
+        # Only a stage that already existed can be planted (in a shared parent), and it would be
+        # promoted onto LOCAL. shk creates the root 0700, so nobody else can plant anything in it.
+        info = stage.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+            raise ShkError(
+                EXIT_REFUSED,
+                "stage_untrusted",
+                f"{stage} is not a directory of the current user",
+                hint="remove it if it is yours (an id-mapped filesystem can show another owner); "
+                "a new stage is not checked",
+            ) from None
         _prune(stage, set(entries), _parents(entries))
 
 
@@ -532,7 +500,7 @@ def push(args: argparse.Namespace, ctx: Context) -> Outcome:
     if not local.is_dir():
         raise ShkError(EXIT_LOCAL, "local_missing", f"LOCAL {args.local} is not a directory")
     options, target = ctx.data_executor().rsync_args(remote)  # preflight; refused on the cluster
-    _rsync([*PUSH, *options, "--", f"{local}/", f"{target}/"], _settings(ctx).transfer_timeout)
+    _rsync([*PUSH, *options, "--", f"{local}/", f"{target}/"], ctx.settings.transfer_timeout)
     return Outcome({"action": "pushed", "local": str(local), "remote": remote, "target": target})
 
 
@@ -543,12 +511,20 @@ def _owned_by_me(path: Path) -> bool:
 
 def pull(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk pull REMOTE LOCAL`: fetch, verify, validate and promote what SHA256SUMS lists."""
-    remote, settings = _remote(args.remote), _settings(ctx)
+    remote, settings = _remote(args.remote), ctx.settings
     if args.validate is not None and args.validate not in settings.validators:
+        if settings.path is None:
+            raise ShkError(
+                EXIT_LOCAL,
+                "validator_unknown",
+                f"no configuration found, so no validator {args.validate!r}",
+                hint="pass --project-dir DIR, where DIR holds the configuration",
+            )
         raise ShkError(
             EXIT_LOCAL,
             "validator_unknown",
-            f"no validator {args.validate!r} in [tool.sherlock-kit.validators]",
+            f"no validator {args.validate!r} in {settings.path}; "
+            f"configured: {', '.join(settings.validators) or 'none'}",
         )
     if args.validate is not None and settings.path and not _owned_by_me(settings.path):
         raise ShkError(
@@ -616,12 +592,12 @@ def manifest(args: argparse.Namespace, _ctx: Context) -> Outcome:
     files: list[str] = []
     skipped: list[str] = []
     for path, entry in _walk(root, skip_reserved=True):
-        if entry.is_dir(follow_symlinks=False) or entry.name == SUMS:
+        if entry.is_dir(follow_symlinks=False) or path == SUMS:
             continue
-        if entry.is_file(follow_symlinks=False):
+        if entry.is_file(follow_symlinks=False) and entry.name != SUMS:
             files.append(path)
-        else:
-            skipped.append(path)  # symlinks and special files, as `find -type f` leaves them out
+        else:  # symlinks, special files and a deeper SHA256SUMS, as the one-liner leaves them out
+            skipped.append(path)
     names = sorted(files)
     text = "".join(f"{_digest(root / name)}  {name}\n" for name in names)
     temporary = root / f"{RESERVED_PREFIX}-{SUMS}"
@@ -639,7 +615,7 @@ def manifest(args: argparse.Namespace, _ctx: Context) -> Outcome:
 def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add the push, pull and manifest commands."""
     to = subparsers.add_parser("push", help="rsync LOCAL/ into data_host:REMOTE/ (never deletes)")
-    to.add_argument("local", metavar="LOCAL")
+    to.add_argument("local", type=nonempty, metavar="LOCAL")
     to.add_argument(
         "remote", metavar="REMOTE", help="absolute; below remote_root unless --anywhere"
     )
@@ -651,9 +627,12 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         "verify them, then create LOCAL",
     )
     back.add_argument("remote", metavar="REMOTE")
-    back.add_argument("local", metavar="LOCAL", help="new directory; its parent must exist")
+    back.add_argument(
+        "local", type=nonempty, metavar="LOCAL", help="new directory; its parent must exist"
+    )
     back.add_argument(
         "--validate",
+        action=Once,
         metavar="NAME",
         help="first run validators.NAME from the config on the stage (treat it as read-only: "
         "whatever it writes is promoted unverified)",
@@ -665,5 +644,5 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     sums = subparsers.add_parser(
         "manifest", help="write DIR/SHA256SUMS (inside jobs; never uses the network)"
     )
-    sums.add_argument("directory", metavar="DIR")
+    sums.add_argument("directory", type=nonempty, metavar="DIR")
     sums.set_defaults(handler=manifest)

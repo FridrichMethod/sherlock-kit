@@ -166,7 +166,13 @@ class ExtensionFlows(Flow):
         )
         self.assertEqual((code, report["action"], report["job_id"]), (0, "released", "44"))
         self.assertEqual(record.read_text(), "release\n44\n")
-        for name, token in [("wrong", "token"), ("expected", "wrong")]:
+        cases = [
+            ("wrong", "token"),
+            ("expect", "token"),
+            ("expected", "wrong"),
+            ("expected", "tok"),
+        ]
+        for name, token in cases:
             record.unlink(missing_ok=True)
             code, report = self.shk(
                 "release", "--job-id", "44", "--expect-name", name, "--expect-token", token

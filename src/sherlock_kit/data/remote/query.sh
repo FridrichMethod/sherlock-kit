@@ -16,7 +16,9 @@ specs() { # NAME RUN_DIR: count the spec files, print the newest NAME.<jobid>.js
         [ -f "$f" ] || continue
         n=$((n + 1)) id=${f%.json}
         id=${id##*.}
-        case $id in "" | *[!0-9]*) ;; *) [ "$id" -le "$best" ] || best=$id ;; esac
+        case $id in "" | *[!0-9]*) continue ;; esac
+        # By time, not by id: job ids start again at FirstJobId once MaxJobId is reached.
+        if [ "$best" -eq 0 ] || [ -n "$(find "$f" -newer "$2/.shk/$1.$best.json")" ]; then best=$id; fi
     done
     printf "SHK_S|%s|%s\n" "$1" "$n"
     [ "$best" -eq 0 ] || printf "SHK_SPEC|%s|%s|%s\n" "$1" "$best" "$(head -c 65536 "$2/.shk/$1.$best.json" | tr "\n" " ")"
@@ -42,9 +44,11 @@ while [ $# -ge 2 ]; do
     [ "$2" = - ] || specs "$1" "$2"
     shift 2
 done
-# SLURM_BITSTR_LEN=0: otherwise Slurm cuts a pending N_[...] task expression at 64 bytes and
-# squeue its whole %i at 31, so a fragmented pending set loses its closing bracket.
-out=$(env SLURM_BITSTR_LEN=0 squeue -h -t all -u "$u" ${names:+"--name=$names"} -o "%i|%T|%P|%j")
+# --array: otherwise squeue folds a requeued or held element into the pending N_[...] row of its
+# array, which hides its state (REQUEUE_HOLD). SLURM_BITSTR_LEN=0: otherwise Slurm cuts the task
+# expression of a pending array, which squeue splits here and sacct prints as N_[...], at 64 bytes.
+out=$(env TZ=UTC LC_ALL=C SLURM_TIME_FORMAT=standard SLURM_BITSTR_LEN=0 squeue -h --array -t all -u "$u" \
+    ${names:+"--name=$names"} -o "%i|%T|%P|%V|%j")
 rc=$?
 [ -z "$out" ] || printf "%s\n" "$out" | sed "s/^/SHK_Q|/"
 printf "SHK_RC squeue %s\n" "$rc"
@@ -52,7 +56,7 @@ out=$(env TZ=UTC LC_ALL=C SLURM_TIME_FORMAT=standard SLURM_BITSTR_LEN=0 sacct -n
     ${names:+"--name=$names"} -S "now-${since}days" -E now \
     --format=JobID,State,Partition,ElapsedRaw,AllocCPUS,AllocTRES,Submit,Restarts,ExitCode,JobName%128)
 rc=$?
-[ -z "$out" ] || printf "%s\n" "$out" | head -n 50001 | sed "s/^/SHK_A|/"
+[ -z "$out" ] || printf "%s\n" "$out" | sed "s/^/SHK_A|/"
 printf "SHK_RC sacct %s\n" "$rc"
 [ "$occ" = - ] || occupancy "$occ"
 printf "SHK_END\n"

@@ -219,7 +219,7 @@ def parse(read: Read, uid: int, keep: Any, ids: list[str]) -> tuple[dict[str, An
         job for job in ids if not any(_selected(value, [job]) for value in seen)
     ]
     report["complete"] = not (gaps or report["malformed"] or report["missing_job_ids"])
-    return report, slurm.Rows(by_name, malformed, truncated=False), gaps
+    return report, slurm.Rows(by_name, malformed), gaps
 
 
 def _jobs(stdout: str, uid: int, report: dict[str, Any]) -> set[str]:
@@ -227,14 +227,23 @@ def _jobs(stdout: str, uid: int, report: dict[str, Any]) -> set[str]:
 
     show job ARRAY_ID also prints sibling elements that the selection or the queue read
     did not include; they are ignored, while every queued physical ID needs its record.
+    A requeued or held element that squeue folded into the pending N_[...] row of its array is
+    in the queue read under that row's ID only, so its pending record is kept too.
     Returns the base job ids with a queued physical ID that has none.
     """
+    from sherlock_kit import slurm
+
     bases = {
         record["job_id_raw"]: (record["job_id"] or "").partition("_")[0]
         for record in report["queue"]
         if record["job_id_raw"] is not None
     }
     expected = set(bases)
+    folded: set[tuple[str | None, str]] = set()
+    for record in report["queue"]:
+        row = slurm.JOB_ID.fullmatch(record["job_id"] or "")
+        if row and row[3]:
+            folded.update((row[1], str(index)) for index in slurm._indices(row[3]))
     observed: set[str | None] = set()
     for line in executor.records(stdout):
         if not line.startswith("SHK_J|"):
@@ -243,7 +252,9 @@ def _jobs(stdout: str, uid: int, report: dict[str, Any]) -> set[str]:
         data = fields(raw)
         own = re.fullmatch(r"[^()]*\(([0-9]+)\)", data.get("UserId", ""))
         job = data.get("JobId")
-        if not own or int(own[1]) != uid or job not in expected or job in observed:
+        pending = slurm._kind(data.get("JobState", "")) == "pending"
+        element = pending and (data.get("ArrayJobId"), data.get("ArrayTaskId", "")) in folded
+        if not own or int(own[1]) != uid or job in observed or not (job in expected or element):
             continue
         observed.add(job)
         report["jobs"].append({
@@ -408,7 +419,8 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
             {
                 "ok": False,
                 "error": "malformed_read",
-                "message": f"details query incomplete: end={ended}, rc={codes}",
+                "message": f"details query incomplete: end={ended}, rc={codes} "
+                f"{result.stderr.strip()[-2000:]}".strip(),
                 "hint": f"retry once after 60 s; {sites.command(result.site)} doctor --remote "
                 "checks the remote tools",
                 **meta,

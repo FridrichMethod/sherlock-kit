@@ -144,6 +144,27 @@ class ControlLookupTests(DetailsFlow):
         self.assertEqual([job["job_id"] for job in report["jobs"]], ["7100"])
         self.assertTrue(report["complete"])
 
+    def test_a_held_element_inside_the_pending_row_keeps_its_record(self):
+        self.canned(
+            queue=[
+                queue("7100_0", "7101", "RUNNING", nodes="sh01-01n01"),
+                queue("7100_1", "7102", "REQUEUE_HOLD"),
+                queue("7100_2", "7100", "PENDING"),
+                queue("7100_3", "7100", "PENDING"),
+            ],
+            accounting=[account("7100_0", "7101", "RUNNING")],
+            jobs=[
+                record("7100", array="7100", task="2-3"),
+                record("7101", array="7100", task="0", state="RUNNING"),
+                record("7102", array="7100", task="1", state="REQUEUE_HOLD"),
+            ],
+        )
+        report = self.details("--task", "train-a")[1]["details"]
+        self.assertEqual([row["job_id"] for row in report["queue"]], ["7100_0", "7100_[1-3]"])
+        self.assertEqual([job["job_id"] for job in report["jobs"]], ["7100", "7101", "7102"])
+        self.assertEqual(report["jobs"][-1]["fields"]["JobState"], "REQUEUE_HOLD")
+        self.assertTrue(report["complete"])
+
     def test_all_mode_reads_control_records_only_for_listed_names(self):
         other = spec.job_name("other", "default", "x")
         self.canned(
@@ -252,6 +273,7 @@ class FailedReadTests(DetailsFlow):
         self.fake.update(sacct_rc=1)
         code, report = self.details("--task", "train-a")
         self.assertEqual((code, report["ok"], report["error"]), (1, False, "malformed_read"))
+        self.assertIn("Problem talking to the database: Connection refused", report["message"])
         self.assertEqual(
             report["hint"], "retry once after 60 s; shk doctor --remote checks the remote tools"
         )
@@ -444,6 +466,35 @@ class ArrayCountTests(DetailsFlow):
         self.assertEqual((current["array"]["count"], current["tasks"]["completed"]), (None, 3))
         self.assertFalse(current["cost"]["final"])
         self.assertTrue(report["details"]["complete"])
+
+    def test_the_newest_spec_file_by_time_gives_the_array_count(self):
+        self.shk_dir().mkdir(parents=True)
+        specs = (("67043327", "null", 1_000), ("5", '{"count":4,"throttle":null}', 2_000))
+        for job, array, written in specs:  # the job id counter wrapped between the two
+            path = self.shk_dir() / f"{NAME}.{job}.json"
+            path.write_text(f'{{"resources":{{"array":{array}}}}}\n')
+            os.utime(path, (written, written))
+        self.canned(accounting=[account("5_0", "5", "COMPLETED")])
+        code, report = self.details("--task", "train-a")
+        entry = report["names"][0]
+        self.assertEqual((code, entry["state"], entry["spec_files"]), (0, "failed", 2))
+        self.assertEqual(entry["current"]["array"], {"count": 4, "count_known": True})
+        self.assertEqual(entry["current"]["tasks"]["missing"], 3)
+
+
+class RecordFieldTests(DetailsFlow):
+    def test_queue_time_counts_days(self):
+        row = queue("7200", "7200", "RUNNING", nodes="sh01-01n01")
+        row[4] = "1-02:03:04"
+        self.canned(queue=[row], jobs=[record("7200", state="RUNNING")])
+        details = self.details("--job-id", "7200")[1]["details"]
+        self.assertEqual(details["queue"][0]["elapsed_seconds"], 93784)
+
+    def test_a_physical_element_id_is_found_and_the_window_is_reported(self):
+        self.canned(accounting=[account("7600_2", "7601", "COMPLETED")])
+        details = self.details("--job-id", "7601", "--since", "9")[1]["details"]
+        self.assertEqual([row["job_id"] for row in details["accounting"]], ["7600_2"])
+        self.assertEqual((details["missing_job_ids"], details["history_window_days"]), ([], 9))
 
 
 class EntryEvidenceTests(DetailsFlow):

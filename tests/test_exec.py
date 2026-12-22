@@ -51,7 +51,7 @@ ARGS = [
 WRAPPER = ["sh", "-c", 'timeout "$@"; exit', "shk-exec", "--kill-after=10s", "120s"]  # over ssh
 LOCAL_WRAPPER = ["timeout", "--kill-after=10s", "120s"]  # the local executor's bare timeout
 PREFIX = [option.format(1) for option in executor.DIAL]  # connect_timeout = 1
-CHECK = ["-O", "check", "-oBatchMode=yes"]
+CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false"]
 SLURM = sites.MARLOWE.slurm
 PRELUDE = executor.program_text("site-env") + 'exec "$@"\n'
 
@@ -257,9 +257,9 @@ class FailureTests(ExecCase):
         self.assertEqual(self.dials(), [])
 
     def test_an_ssh_failure_is_its_own_255(self):
-        done = self.ssh("--", "true", FAKE_SSH_MODE="auth")
+        done = self.ssh("--", "true", FAKE_SSH_MODE="disconnect")
         self.assertEqual((done.returncode, done.stdout), (255, ""), done.stderr)
-        self.assertIn("Permission denied", done.stderr)
+        self.assertIn("Connection closed", done.stderr)
 
 
 class TimeoutTests(ExecCase):
@@ -297,8 +297,14 @@ class TimeoutTests(ExecCase):
 
     def test_a_command_that_ignores_term_is_killed_with_137(self):
         stubborn = 'trap "" TERM; sleep 30'
-        done = self.ssh("--timeout", "1s", "--", "sh", "-c", stubborn, constants="KILL_AFTER=1")
-        self.assertEqual((done.returncode, done.stdout), (137, ""), done.stderr)
+        for kind in ("ssh", "local"):
+            with self.subTest(executor=kind):
+                done = self.shk(
+                    *("--project-dir", self.project, "--executor", kind, "exec"),
+                    *("--timeout", "1s", "--", "sh", "-c", stubborn),
+                    constants="KILL_AFTER=1",
+                )
+                self.assertEqual((done.returncode, done.stdout), (137, ""), done.stderr)
 
     def test_the_local_backstop_kills_the_process_group_with_124(self):
         path, pids = self.fake_timeout()

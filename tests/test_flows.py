@@ -20,7 +20,7 @@ from fakes import SRC, install_fake_ssh
 from fakes.fakeslurm import FakeSlurm
 
 sys.path.insert(0, str(SRC))
-from sherlock_kit import cli, executor, partitions, slurm, spec
+from sherlock_kit import cli, executor, partitions, slurm, spec, wait
 
 NOW = datetime(2026, 10, 10, 12, 0, tzinfo=UTC)
 NEXT = "2026-10-10T12:01:00Z"
@@ -80,7 +80,7 @@ class Flow(unittest.TestCase):
         )
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
-            code = cli.main(list(argv), modules=[slurm], context=ctx)
+            code = cli.main(list(argv), modules=[slurm, wait], context=ctx)
         return code, json.loads(out.getvalue())
 
     def submit(self, *extra, task="train-a", partition="normal", script="job.sh"):
@@ -202,7 +202,7 @@ class OutcomeCases:
 
     def test_a_strict_job_id_is_a_submission_whatever_sbatch_exits(self):
         cases = (
-            ("wait", {"FAKE_SBATCH_QUEUED_RC": "7"}),
+            ("nonzero", {"FAKE_SBATCH_QUEUED_RC": "7"}),
             ("cluster", {"FAKE_SBATCH_CLUSTER": "sherlock"}),
             ("both", {"FAKE_SBATCH_QUEUED_RC": "1", "FAKE_SBATCH_CLUSTER": "sh-03.stanford_edu"}),
         )
@@ -298,10 +298,10 @@ class SubmitFlows(Flow):
         staged_script = rf"/\.shk/{name}\.20261010T120000Z-[0-9a-f]{{4}}\.sh\Z"
         self.assertRegex(sbatch["argv"][-1], staged_script)
         conf = {"SLURM_CONF": "/etc/slurm/slurm.conf"}
-        squeue_env = {**conf, "SLURM_BITSTR_LEN": "0"}
-        sacct_env = {**squeue_env, "SLURM_TIME_FORMAT": "standard"}
+        live_env = {**conf, "SLURM_BITSTR_LEN": "0"}
+        read_env = {**live_env, "SLURM_TIME_FORMAT": "standard"}
         seen = [call["env"] for call in self.slurm.calls()]  # squeue, sacct, squeue, sbatch
-        self.assertEqual(seen, [squeue_env, sacct_env, squeue_env, conf])
+        self.assertEqual(seen, [read_env, read_env, live_env, conf])
         self.assertEqual(self.slurm.state()["jobs"][0]["script"], SCRIPT)
         refusal = {
             "schema_version": 1,
@@ -313,7 +313,12 @@ class SubmitFlows(Flow):
         for extra in ((), ("--resubmit", "again")):
             self.assertEqual(self.submit(*extra), (3, refusal))
         self.slurm.set(int(job), "COMPLETED")
-        self.assertEqual(self.submit()[1]["error"], "done")
+        for extra in ((), ("--resubmit", "")):
+            out = self.submit(*extra)[1]
+            self.assertEqual(
+                (out["error"], out["hint"]),
+                ("done", "it completed; to run it again on purpose, add --resubmit REASON"),
+            )
         code, again = self.submit("--resubmit", "rerun with more data")
         self.assertEqual((code, again["state_before"]), (0, "done"))
         frozen = json.loads((self.shk_dir() / f"{name}.{again['job_id']}.json").read_text())
@@ -348,7 +353,7 @@ class SubmitFlows(Flow):
             f"--task c --campaign default (not before {NEXT})",
         )
         self.assertEqual((self.entry("c")["state"], self.entry("c")["spec_files"]), ("live", 1))
-        self.config(command_timeout=3)
+        self.config(command_timeout=10)  # includes the start of the fakes on a busy machine
         self.knobs(FAKE_SBATCH_UNPARSED="", FAKE_SBATCH_HANG="30", FAKE_SBATCH_CLUSTER="sherlock")
         code, out = self.submit(task="slow task")
         self.assertEqual((code, out["action"]), (5, "unknown"))
@@ -499,13 +504,24 @@ class SubmitFlows(Flow):
         self.assertEqual(len(out["warnings"]), 1)
         self.assertIn("about 2 jobs x 2 h", out["warnings"][0])
 
-    def borrowed(self, *extra, partition="btrippe", mine=0, others=True, task="sweep"):
-        """One acknowledged submit to a borrowed partition from a fresh fake queue."""
+    def borrowed(
+        self,
+        *extra,
+        partition="btrippe",
+        mine=0,
+        state="PENDING",
+        others="RUNNING",
+        task="sweep",
+    ):
+        """One acknowledged submit to a borrowed partition from a fresh fake queue.
+
+        state is that of the own jobs there, others that of the job of alice (None: no job).
+        """
         self.slurm = FakeSlurm(self.tmp)
         if others:
-            self.slurm.add("theirs", "RUNNING", user="alice", partition=partition)
+            self.slurm.add("theirs", others, user="alice", partition=partition)
         for index in range(mine):
-            self.slurm.add(f"mine-{index}", "PENDING", partition=partition)
+            self.slurm.add(f"mine-{index}", state, partition=partition)
         code, out = self.submit("--courtesy-ack", *extra, task=task, partition=partition)
         self.assertEqual((code, out["action"]), (0, "submitted"))
         self.assertEqual(out["courtesy"], partitions.profile(partition).courtesy)
@@ -540,12 +556,18 @@ class SubmitFlows(Flow):
         )
         pair = self.borrowed("--array", "2", task="pair")  # an array within the job threshold
         self.assertEqual((pair["request"]["tasks"], pair["warnings"]), (2, []))
-        idle = self.borrowed("--array", "100", mine=2, others=False, task="idle")
+        idle = self.borrowed("--array", "100", mine=2, others=None, task="idle")
         self.assertEqual(
             (idle["request"], idle["warnings"]),
             ({"tasks": 100, "throttle": None, "minutes": 20}, []),
         )
         self.assertNotIn("request", self.submit(task="public")[1])
+
+    def test_budget_warning_counts_running_jobs_of_both_sides(self):
+        for others, warnings in (("RUNNING", 1), (None, 0), ("PENDING", 0)):
+            with self.subTest(others=others):
+                out = self.borrowed(mine=2, state="RUNNING", others=others, task=f"own-{others}")
+                self.assertEqual(len(out["warnings"]), warnings)
 
     def test_budget_warning_needs_more_than_two_hours_requested(self):
         out = self.borrowed("--time", "2h", task="two-hours")  # others running, no own jobs
@@ -595,6 +617,15 @@ class StatusCancelOccupancyFlows(Flow):
         refused = self.shk("status", "--name", out["name"], "--since", "0")[1]
         self.assertEqual(refused["error"], "spec_invalid")
 
+    def test_a_held_element_shows_beside_the_unstarted_ones(self):
+        job = int(self.submit("--array", "4", partition="owners")[1]["job_id"])
+        self.slurm.set(job, "RUNNING", "RUNNING")
+        self.slurm.requeue(job, 1, held=True)
+        self.assertEqual(
+            self.entry()["current"]["tasks"]["by_state"],
+            {"PENDING": 2, "REQUEUE_HOLD": 1, "RUNNING": 1},
+        )
+
     def test_a_fragmented_pending_set_reads_whole_in_status_and_cancel(self):
         job = int(self.submit("--array", "40%2")[1]["job_id"])
         self.slurm.set(job, *("COMPLETED" if index % 3 == 0 else None for index in range(40)))
@@ -638,6 +669,24 @@ class StatusCancelOccupancyFlows(Flow):
         )
         self.assertEqual((code, refused["error"]), (1, "spec_invalid"))
 
+    def test_a_campaign_without_a_task_is_refused_before_any_read(self):
+        name = spec.job_name("demo", "one", "a")
+        no_sleep = patch("time.sleep", side_effect=AssertionError("the wait began"))
+        for command in (("status",), ("wait", "--timeout", "1h")):
+            for selection in (("--all",), ("--name", name)):
+                with self.subTest(command=command, selection=selection), no_sleep:
+                    code, out = self.shk(*command, *selection, "--campaign", "one")
+                    self.assertEqual((code, out["error"]), (1, "spec_invalid"))
+                    self.assertIn("--campaign and --run-dir go with --task", out["message"])
+        code, out = self.shk("status", "--job-id", "7", "--campaign", "one")
+        self.assertEqual((code, out["error"]), (1, "spec_invalid"))
+        self.assertEqual(self.slurm.calls(), [])
+
+    def test_an_empty_run_dir_is_checked_without_a_remote_root(self):
+        (self.tmp / "sherlock-kit.toml").write_text('project = "demo"\n')
+        code, out = self.shk("status", "--task", "a", "--run-dir", "")
+        self.assertEqual((code, out["error"]), (1, "spec_invalid"))
+
     def test_status_all_without_a_config_keeps_every_shk_name(self):
         (self.tmp / "sherlock-kit.toml").unlink()
         self.slurm.add("shk.demo.t.0123456789", "RUNNING")
@@ -651,13 +700,73 @@ class StatusCancelOccupancyFlows(Flow):
             (0, [("shk.demo.t.0123456789", "live"), ("shk.other.t.0123456789", "done")]),
         )
 
+    def test_the_newest_job_is_read_after_many_older_rows(self):
+        name = spec.job_name("demo", "default", "a")
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        (tools / "sacct").write_text(
+            "#!/bin/sh\n"
+            "row='|normal|60|1|cpu=1|2026-10-09T12:00:00|0|'\n"
+            'awk -v row="$row" \'BEGIN { for (i = 1; i <= 50001; i++) print i "|COMPLETED" row'
+            ' "0:0|other" }\'\n'
+            f'echo "60000|FAILED${{row}}1:0|{name}"\n'
+        )
+        (tools / "sacct").chmod(0o755)
+        self.knobs(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
+        code, report = self.shk("status", "--all")
+        found = [(entry["name"], entry["state"]) for entry in report["names"]]
+        self.assertEqual((code, found, report["truncated"]), (0, [(name, "failed")], False))
+
     def test_jobs_outside_the_sacct_window_are_forgotten(self):
         self.slurm.add(spec.job_name("demo", "default", "old"), "COMPLETED", age_days=30.5)
         self.assertEqual(self.entry("old")["state"], "new")
         self.assertEqual(self.entry("old", 0, "--since", "31")["state"], "done")
         self.assertEqual(self.submit(task="old")[1]["state_before"], "new")
+        self.slurm.add(spec.job_name("demo", "default", "recent"), "COMPLETED", age_days=29)
+        code, refused = self.submit(task="recent")
+        self.assertEqual((code, refused["error"]), (3, "done"))
+        self.shk("status", "--all")
+        self.assertIn("now-7days", self.slurm.calls("sacct")[-1]["argv"])
         code, refused = self.shk("status", "--task", "old", "--since", "32")
         self.assertEqual((code, refused["error"]), (1, "spec_invalid"))
+
+    def test_a_rerun_after_the_job_id_counter_wraps_is_the_current_job(self):
+        def counter(value):
+            state = self.slurm.state()
+            for job in state["jobs"]:
+                job["submit"] -= 3600
+            self.slurm.path.write_text(json.dumps({**state, "next": value}))
+
+        counter(67043327)
+        self.slurm.set(int(self.submit()[1]["job_id"]), "FAILED")
+        counter(5)
+        rerun = int(self.submit("--array", "3", "--resubmit", "fixed the input")[1]["job_id"])
+        self.slurm.set(rerun, "COMPLETED", "COMPLETED")
+        entry = self.entry()
+        self.assertEqual((entry["state"], entry["current"]["job_id"]), ("live", "5"))
+        self.assertEqual(entry["current"]["array"], {"count": 3, "count_known": True})
+        self.slurm.set(rerun, None, None, "COMPLETED")
+        entry = self.entry()
+        self.assertEqual((entry["state"], entry["current"]["job_id"]), ("done", "5"))
+        self.assertEqual(
+            [(job["job_id"], job["state"]) for job in entry["history"]], [("67043327", "failed")]
+        )
+        self.assertIn("is done (newest job 5)", self.submit()[1]["message"])
+
+    def test_a_job_without_an_accounting_row_is_ordered_by_its_utc_time_in_squeue(self):
+        self.knobs(TZ="PST8")
+        name = spec.job_name("demo", "default", "a")
+        jobs = [self.slurm.add(name, "PENDING", "PENDING") for _ in range(2)]  # unstarted arrays
+        state = self.slurm.state()
+        state["jobs"][1]["submit"] -= 3600  # the higher id is the older job
+        self.slurm.path.write_text(json.dumps(state))
+        entry = self.entry("a", 6)  # duplicate_live
+        self.assertEqual(entry["current"]["job_id"], str(jobs[0]))
+        submitted = datetime.fromtimestamp(state["jobs"][1]["submit"], UTC)
+        self.assertEqual(
+            (entry["history"][0]["job_id"], entry["history"][0]["submitted"]),
+            (str(jobs[1]), f"{submitted:%Y-%m-%dT%H:%M:%SZ}"),
+        )
 
     def test_stale_spec_files_submit_like_new_and_anomalies_exit_6(self):
         self.shk_dir("old").mkdir(parents=True)
@@ -669,6 +778,20 @@ class StatusCancelOccupancyFlows(Flow):
         self.slurm.requeue(int(self.submit(task="pre")[1]["job_id"]))
         anomalies = self.entry("pre", code=6)["current"]["anomalies"]
         self.assertEqual(anomalies, ["unexpected_preemption"])
+        self.assertEqual(self.shk("status", "--task", "old", "--task", "pre")[0], 6)
+
+    def test_a_running_job_has_no_exit_code(self):
+        self.slurm.add(spec.job_name("demo", "default", "train-a"), "RUNNING")
+        self.assertEqual(self.entry()["current"]["exit_codes"], {})
+
+    def test_accounting_times_are_read_in_utc(self):
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        (tools / "sacct").write_text(f'#!/bin/sh\necho "$TZ" >{shlex.quote(str(self.tmp))}/tz\n')
+        (tools / "sacct").chmod(0o755)
+        self.knobs(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}", TZ="America/Los_Angeles")
+        self.assertEqual(self.entry()["state"], "new")
+        self.assertEqual((self.tmp / "tz").read_text(), "UTC\n")
 
     def test_cancel_is_scoped_to_one_name(self):
         out, other = self.submit()[1], self.submit(task="keep")[1]
@@ -714,13 +837,15 @@ class StatusCancelOccupancyFlows(Flow):
             "x", "RUNNING", user="alice", partition="owners", tres="cpu=1,gres/gpu:h100=1"
         )
         self.slurm.add("y", "PENDING", user="bob", partition="owners")
+        self.slurm.add("z", "RUNNING", user="carol", partition="normal")
         code, out = self.shk("occupancy", "--partition", "owners", "--partition", "normal")
         self.assertEqual((code, out["next_check_after"]), (0, NEXT))
         owners, normal = out["partitions"]["owners"], out["partitions"]["normal"]
         self.assertEqual(
             owners["totals"], {"running_jobs": 1, "running_gpus": 1, "pending_jobs": 1}
         )
-        self.assertEqual((normal["users"], owners["profile"]["preemptible"]), ({}, True))
+        self.assertEqual(list(normal["users"]), ["carol"])
+        self.assertIs(owners["profile"]["preemptible"], True)
         self.assertEqual(
             self.shk("occupancy", "--partition", "mystery")[1]["error"], "unknown_partition"
         )
@@ -774,6 +899,25 @@ class CannedReplyFlows(Flow):
             ),
         )
 
+    def test_a_lost_mutation_reply_keeps_the_error_text_of_ssh(self):
+        lost = "mux_client_request_session: session request failed: Session open refused by peer"
+        for stderr, detail in ((f"{lost}\n", f"no reply: {lost}"), ("", "no reply")):
+            result = executor.Result("unknown", stderr=stderr)
+            with self.subTest(stderr=stderr), patch.object(executor, "run_program") as run:
+                run.return_value = result
+                code, out = self.shk("cancel", "--task", "train-a")
+                self.assertEqual((code, out["action"], out["detail"]), (5, "unknown", detail))
+
+    def test_a_name_cancelled_while_it_was_requeued_can_be_submitted_again(self):
+        """Slurm writes no row for that cancel: once squeue forgets the job, REQUEUED is all."""
+        name = spec.job_name("demo", "default", "train-a")
+        row = f"SHK_A|500|REQUEUED|owners|914|1|cpu=1|2026-10-10T12:00:00|0|0:0|{name}"
+        read = f"SHK_USER u\n{row}\nSHK_RC squeue 0\nSHK_RC sacct 0\nSHK_END\n"
+        self.replies[:] = [read, read, "SHK_SUBMITTED 501\n"]
+        self.assertEqual(self.entry()["state"], "failed")
+        code, out = self.submit("--resubmit", "cancelled by mistake")
+        self.assertEqual((code, out["action"], out["state_before"]), (0, "submitted", "failed"))
+
     def test_a_name_with_only_unreadable_rows_is_never_new(self):
         name = spec.job_name("demo", "default", "train-a")
         hetjob = [
@@ -805,6 +949,63 @@ class CannedReplyFlows(Flow):
                 code, out = self.shk(*argv)
                 self.assertEqual((code, out["error"], self.replies), (1, "malformed_read", []))
                 self.assertIn(name, out["message"])
+
+
+class FailedToolFlows(Flow):
+    """A Slurm client or a remote step that fails ends the command, with its own error text."""
+
+    ERROR = "slurm_load_jobs error: Unable to contact slurm controller"
+
+    def broken(self, tool, condition="true"):
+        """Put a tool in front of the fake that fails where the sh condition on "$@" holds."""
+        directory = self.tmp / "broken"
+        directory.mkdir(exist_ok=True)
+        real = shlex.quote(shutil.which(tool))
+        (directory / tool).write_text(
+            f'#!/bin/sh\n{condition} || exec {real} "$@"\necho "{self.ERROR}" >&2\nexit 1\n'
+        )
+        (directory / tool).chmod(0o755)
+        self.knobs(PATH=f"{directory}{os.pathsep}{os.environ['PATH']}")
+
+    def test_a_refusal_names_its_cause(self):
+        self.remote.write_text("a file where the run directories should be\n")
+        code, out = self.submit()
+        self.assertEqual((code, out["error"]), (3, "remote_refused"))
+        self.assertRegex(out["message"], r"\Asubmit: SHK_REFUSED mkdir mkdir: .+")
+        self.broken("squeue")
+        code, out = self.shk("cancel", "--task", "train-a")
+        self.assertEqual((code, out["message"]), (3, f"cancel: SHK_REFUSED squeue {self.ERROR}"))
+
+    def test_an_incomplete_read_names_its_cause(self):
+        self.broken("squeue")
+        code, out = self.shk("status", "--task", "train-a")
+        self.assertEqual((code, out["error"]), (1, "malformed_read"))
+        self.assertEqual(
+            out["message"],
+            f"query incomplete: end=True, rc={{'squeue': '1', 'sacct': '0'}} {self.ERROR}",
+        )
+
+    def test_a_finished_task_is_not_new_while_accounting_is_down(self):
+        self.slurm.add(spec.job_name("demo", "default", "train-a"), "COMPLETED", age_days=1)
+        self.broken("sacct")
+        code, out = self.submit()
+        self.assertEqual((code, out["error"]), (1, "malformed_read"))
+        self.assertEqual(self.slurm.calls("sbatch"), [])
+
+    def test_a_partition_that_cannot_be_read_is_not_idle(self):
+        self.broken("squeue", '[ "$2" = -p ]')
+        for code, out in (
+            self.shk("occupancy", "--partition", "btrippe"),
+            self.submit("--courtesy-ack", partition="btrippe"),
+        ):
+            self.assertEqual((code, out["error"]), (1, "malformed_read"))
+        self.assertEqual(self.slurm.calls("sbatch"), [])
+
+    def test_the_last_duplicate_check_must_succeed(self):
+        self.broken("squeue", '[ "$2" = -u ]')  # the call of submit.sh, not that of query.sh
+        code, out = self.submit()
+        self.assertEqual((code, out["error"]), (3, "remote_refused"))
+        self.assertEqual(self.slurm.calls("sbatch"), [])
 
 
 class SshFlow(Flow):
@@ -885,6 +1086,16 @@ class RemoteProgramTests(unittest.TestCase):
         for path in PROGRAMS:
             self.assertNotIn("'", path.read_text())
             subprocess.run(["dash", "-n", str(path)], check=True)
+
+    def test_every_slurm_program_scrubs_the_slurm_environment(self):
+        scrub = re.compile(
+            r"case \$v in SLURM_CONF\) ;; SBATCH_\* \| SQUEUE_\* \| SACCT_\*( \| \w+\*)* "
+            r"\| SLURM_\*( \| \w+)*\) unset \"\$v\" ;; esac"
+        )
+        without_slurm = {"doctor.sh", "manifest.sh", "site-env.sh"}
+        for path in PROGRAMS:
+            with self.subTest(program=path.name):
+                self.assertEqual(scrub.search(path.read_text()) is None, path.name in without_slurm)
 
 
 if __name__ == "__main__":
