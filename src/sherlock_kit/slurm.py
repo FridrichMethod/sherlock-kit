@@ -467,20 +467,26 @@ def _job(rows: list[Row], known_count: int | None) -> Job:
     own layout). A 1-based or stepped legacy array, or one whose early tasks left the sacct
     window, has an unknown count: its state comes from the seen tasks, nothing is missing
     and the cost is not final.
+
+    A bare N row beside array rows is the array's own record, which squeue keeps after its
+    pending tasks were cancelled; it is no task 0. When neither known_count nor an aggregate
+    row covers those tasks, the count is unknown and the job is not done.
     """
-    deciding, accounted, restarts = _deciding_rows(rows)
     single = not any(row.array for row in rows)
+    own = rows if single else [row for row in rows if row.array]
+    unseen = len(own) < len(rows) and not known_count and all(row.explicit for row in own)
+    deciding, accounted, restarts = _deciding_rows(own)
     width = max(deciding) + 1
     if single:
         count: int | None = 1
     elif known_count:
         count = max(known_count, width)
     else:
-        count = width if len(deciding) == width else None
+        count = width if len(deciding) == width and not unseen else None
     tasks = _task_summary(deciding, restarts, count)
     if tasks["running"] or tasks["pending"]:
         state = "live"
-    elif tasks["completed"] == (len(deciding) if count is None else count):
+    elif not unseen and tasks["completed"] == (len(deciding) if count is None else count):
         state = "done"
     else:
         state = "failed"

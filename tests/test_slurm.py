@@ -361,6 +361,33 @@ class ResolveTests(unittest.TestCase):
             ({"CANCELLED": 1, "COMPLETED": 1}, 120),
         )
 
+    def test_the_emptied_record_of_a_cancelled_remainder_is_no_task(self):
+        """squeue keeps the array record as a bare N once its pending tasks are cancelled."""
+        keys = ("count", "completed", "failed", "running", "missing")
+
+        def counts(result):
+            return [result["current"]["tasks"][key] for key in keys]
+
+        rest = a("300_[2-4]", "CANCELLED", elapsed=0, cpus=0, tres="")
+        done = [a("300_0"), a("300_1")]
+        partly = resolve([q("300", "CANCELLED")], [*done, rest], spec=(300, 5))  # 0 left squeue
+        self.assertEqual((partly["state"], counts(partly)), ("failed", [5, 2, 3, 0, 0]))
+        # Slurm sorts by partition first, so the record can follow the row of a running task 0.
+        running = resolve(
+            [q("300_0", "RUNNING"), q("300", "CANCELLED", "owners")],
+            [a("300_0", "RUNNING"), a("300_1"), rest],
+            spec=(300, 5),
+        )
+        self.assertEqual((running["state"], counts(running)), ("live", [5, 1, 3, 1, 0]))
+        based_on_1 = resolve(
+            [q("300", "CANCELLED")], [a("300_[1-3]", "CANCELLED", elapsed=0, cpus=0, tres="")]
+        )
+        self.assertEqual(counts(based_on_1), [None, 0, 3, 0, None])
+        # Neither a spec nor an aggregate row tells which tasks were cancelled.
+        unseen = resolve([q("300", "CANCELLED")], done)
+        self.assertEqual((unseen["state"], counts(unseen)), ("failed", [None, 2, 0, 0, None]))
+        self.assertFalse(unseen["current"]["cost"]["final"])
+
     def test_cost_is_final_only_once_sacct_holds_the_deciding_terminal_state(self):
         lagging = current([q("100", "COMPLETED")], [a("100", "RUNNING", elapsed=30)])
         self.assertEqual(lagging["cost"], {"cpu_seconds": 60, "gpu_seconds": 0, "final": False})
