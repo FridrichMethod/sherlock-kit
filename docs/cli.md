@@ -296,11 +296,6 @@ seen before the submit.
   index sets. An index does not start when the same index of an upstream array
   failed; the others still do. Slurm treats a non-array predecessor as
   `afterok`.
-  Both options may be used together. For example, `--array 8 --after-ok 10 --after-corr 20 30` requests `--dependency=afterok:10,aftercorr:20:30`.
-  Slurm stores these dependencies at submission and does not transfer files.
-  Observed on Sherlock: the stored `aftercorr` dependency
-  [between two held arrays](validation/observed-slurm.md#a-held-array-that-waits-for-another);
-  a start that satisfies one is not observed there.
   Slurm enforces this only while its controller still holds the predecessor
   (`MinJobAge` again). For a job it no longer knows, `sbatch` accepts the option
   and drops the dependency: every element starts. In a waiting array of more
@@ -312,6 +307,11 @@ seen before the submit.
   every element must succeed, use `--after-ok` with the array id: Slurm rejects
   an id it no longer knows. These limits were observed on Slurm 25.11.9 in a
   local container, not on Sherlock.
+  Both options may be used together. For example, `--array 8 --after-ok 10 --after-corr 20 30` requests `--dependency=afterok:10,aftercorr:20:30`.
+  Slurm stores these dependencies at submission and does not transfer files.
+  Observed on Sherlock: the stored `aftercorr` dependency
+  [between two held arrays](validation/observed-slurm.md#a-held-array-that-waits-for-another);
+  a start that satisfies one is not observed there.
 - `--constraint`, `--prefer` and `--signal` reach `sbatch` unchanged; one that
   is given but empty or whitespace-only (an unset shell variable, for example)
   is refused offline, exit 1 `spec_invalid`.
@@ -1722,12 +1722,12 @@ A file named `SHA256SUMS` in a subdirectory is neither listed nor pulled:
 its own `SHA256SUMS`; a checksum file that should be pulled with the parent
 directory needs another name.
 
-## `doctor`
-
 A `--resubmit` runs in the same run directory, and the manifest lists every file
 under DIR, so files of the earlier attempt that the new one does not overwrite
 are pulled as its results: when the rerun must not build on that attempt, submit
 it with a new `--run-dir` (named in `status` and `wait` too) and pull from there.
+
+## `doctor`
 
 `doctor` is read-only and offline: it checks Python, ssh, rsync, the
 configuration and both SSH masters. `--remote` also runs one read-only program
