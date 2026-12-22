@@ -1722,6 +1722,11 @@ directory needs another name.
 
 ## `doctor`
 
+A `--resubmit` runs in the same run directory, and the manifest lists every file
+under DIR, so files of the earlier attempt that the new one does not overwrite
+are pulled as its results: when the rerun must not build on that attempt, submit
+it with a new `--run-dir` (named in `status` and `wait` too) and pull from there.
+
 `doctor` is read-only and offline: it checks Python, ssh, rsync, the
 configuration and both SSH masters. `--remote` also runs one read-only program
 on Sherlock.
