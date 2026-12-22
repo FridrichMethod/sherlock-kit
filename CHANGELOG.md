@@ -44,8 +44,8 @@
 
 - `shk status` and `shk wait` show a held or requeued element of a pending
   array, such as one in REQUEUE_HOLD, in its own state: `squeue` folded it
-  into the pending `N_[...]` row. `status --task` or `--name` with `--details`
-  still counts it as PENDING, and its control record holds the state.
+  into the pending `N_[...]` row. `status --details` without `--job-id` still
+  counts it as PENDING, and its control record holds the state.
 
 - A task whose last attempt is `REQUEUED` in accounting and which `squeue` no
   longer lists counts as failed, and a row for a whole array beside rows of its
@@ -62,9 +62,9 @@
   was ignored; and an empty `--run-dir` on `submit`, `status` and `wait`, which
   was read as if the option were absent.
 
-- When a reply is lost or a remote step fails, `submit`, `cancel` and the
-  status reads pass on the last 2,000 characters of the client's error text, in
-  `detail` or in the message.
+- When a reply is lost or a remote step fails, `submit`, `cancel`, `release`,
+  `requeue`, `update` and the status reads pass on the last 2,000 characters of
+  the client's error text, in `detail` or in the message.
 
 - `shk submit` refuses four more `#SBATCH` options with exit 3
   `sbatch_directive`: `--tres-per-task`, which can ask for GPUs, and
@@ -81,8 +81,8 @@
 
 - A read that times out says so (`no complete reply within the timeout`), and
   its hint adds one retry after a minute and then a higher `command_timeout`;
-  it is still exit 4 `timeout`. An ssh exit 255 after the master check is
-  always `unavailable`: `auth_required` comes only from that check.
+  it is still exit 4 `timeout`. A read whose ssh exits 255 after the master
+  check is always `unavailable`: `auth_required` comes only from that check.
 
 - A `shk pull` that times out or is interrupted keeps the partly received file,
   and the rerun continues it. The transfer ends with SIGTERM first and SIGKILL
