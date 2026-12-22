@@ -16,6 +16,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import timedelta
+from functools import partial
 from itertools import pairwise
 
 from fakes import SRC, install_fake_ssh, tripwire_hits
@@ -222,6 +223,57 @@ class WaitOutcomes(WaitFlow):
         self.assertEqual(code, 0)
         self.assert_outcome(reply, "failed", [self.name("later")], reads=3)
         self.assert_status_reply(code, reply, "--all")
+
+    def test_a_pending_job_that_no_source_lists_any_more_is_a_failure(self):
+        self.slurm.add(self.name("a"), "COMPLETED")
+        for selection, task, states in (
+            (("--task", "a"), "a", ["done"]),  # the rerun is gone, the earlier job is current again
+            (("--task", "b"), "b", ["new"]),
+            (("--all",), "b", ["done"]),  # b is not listed at all
+        ):
+            with self.subTest(selection=selection):
+                job = self.slurm.add(self.name(task), "PENDING")
+                changes = [None, partial(self.slurm.forget, job)]
+                code, reply = self.wait(*selection, "--timeout", "2h", changes=changes)
+                self.assertEqual(code, 0)
+                self.assert_outcome(reply, "failed", [self.name(task)], reads=3)
+                self.assertEqual([entry["state"] for entry in reply["names"]], states)
+
+    def test_a_vanished_job_is_no_failure_when_its_name_is_live_again(self):
+        first = self.slurm.add(self.name(), "PENDING")
+        rerun = []
+
+        def replace():
+            self.slurm.forget(first)
+            rerun.append(self.slurm.add(self.name(), "PENDING"))
+
+        changes = [replace, lambda: self.slurm.set(rerun[0], "COMPLETED")]
+        code, reply = self.wait("--task", "a", "--timeout", "2h", changes=changes)
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "settled", reads=3)
+
+    def test_a_job_that_history_shows_has_not_vanished(self):
+        first = self.slurm.add(self.name(), "PENDING")
+
+        def replace():
+            self.slurm.set(first, "CANCELLED")
+            self.slurm.add(self.name(), "COMPLETED")
+
+        code, reply = self.wait("--task", "a", "--timeout", "2h", changes=[replace])
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "settled", reads=2)
+        self.assertEqual([job["state"] for job in reply["names"][0]["history"]], ["failed"])
+
+    def test_a_job_that_can_leave_the_window_between_two_reads_is_no_failure(self):
+        for interval, outcome, names in (("23h", "failed", [self.name()]), ("24h", "settled", [])):
+            with self.subTest(interval=interval):
+                job = self.slurm.add(self.name(), "PENDING")
+                code, reply = self.wait(
+                    *("--all", "--since", "1", "--timeout", "72h", "--interval", interval),
+                    changes=[partial(self.slurm.forget, job)],
+                )
+                self.assertEqual(code, 0)
+                self.assert_outcome(reply, outcome, names, reads=2)
 
     def test_an_anomaly_ends_the_wait_with_exit_6(self):
         first = self.slurm.add(self.name("a"), "RUNNING")

@@ -177,6 +177,15 @@ class FakeSlurm:
 
         _locked(self.path, change)
 
+    def forget(self, job_id):
+        """Drop a job from both sources, as Slurm does with one cancelled before it was eligible:
+        a windowed sacct never lists it, and squeue only until MinJobAge."""
+
+        def change(state):
+            state["jobs"].remove(_job(state, job_id))
+
+        _locked(self.path, change)
+
     def relist(self, job_id, partition):
         """Replace the partition text Slurm holds for a job (Slurm can drop or replace members)."""
 
