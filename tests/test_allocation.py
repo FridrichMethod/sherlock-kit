@@ -5,6 +5,7 @@ users and hosts): jobs carry AllocTRES and no Gres; steps print NodeList, Nodes 
 CPUs, Tasks and TRES; an array element's step is StepId=<ArrayJobId>_<ArrayTaskId>.<step>;
 the meta physical id (JobId == ArrayJobId) also returns every sibling record; listpids takes
 and prints only physical ids; pidinfo prints the physical job id and its remaining time.
+An unknown array task or step is "Job 44_3 not found" or "Job step 44.5 not found" on stdout.
 GPU node records print AvailableFeatures and ActiveFeatures before Gres and CfgTRES, as 25.11
 does; their GPU_SKU features follow Sherlock's labels, while the Gres and CfgTRES GPU types
 follow the Slurm source grammar (gpu:TYPE:COUNT with an optional (S:...) suffix, gpu:COUNT,
@@ -51,7 +52,10 @@ if action in d.get("error", {}):
     sys.exit(1)
 reply = d[action].get(target)
 if reply is None:
-    sys.stderr.write("slurm_load_jobs error: Invalid job id specified\\n")
+    if action == "step" or (action == "job" and "_" in target):
+        print(f"Job step {target} not found" if action == "step" else f"Job {target} not found")
+    else:
+        sys.stderr.write("slurm_load_jobs error: Invalid job id specified\\n")
     sys.exit(1)
 print("\\n".join(reply) if action == "hosts" else reply)
 """
@@ -282,6 +286,7 @@ class AllocationCLI(unittest.TestCase):
         self.assertTrue(report["process"]["step_membership_verified"])
         self.assertIn(str(self.worker.pid), report["membership_evidence"]["step"]["raw"])
         self.assertIn(["listpids", "44.0"], self.calls())
+        self.assertRefused(self.run_cli("--step-id", "5"), "(exit 1): Job step 44.5 not found")
 
     def test_array_logical_identity_preserves_physical_id(self):
         self.data["job"] = {"44_2": self.job_record("45", array="44", task="2")}
@@ -289,7 +294,7 @@ class AllocationCLI(unittest.TestCase):
         code, report = self.run_cli(job="44_2")
         self.assertEqual(code, 0, report)
         self.assertEqual((report["job"]["job_id"], report["job"]["array_task_id"]), ("45", "2"))
-        self.assertRefused(self.run_cli(job="44_3"), "Invalid job id specified")
+        self.assertRefused(self.run_cli(job="44_3"), "(exit 1): Job 44_3 not found")
         self.data["job"]["44_3"] = self.data["job"]["44_2"]
         self.assertRefused(self.run_cli(job="44_3"), "exactly one matching scheduler record")
 

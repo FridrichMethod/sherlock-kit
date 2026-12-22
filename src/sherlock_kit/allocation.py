@@ -192,12 +192,13 @@ class Collector:
         ):
             raise invalid(f"malformed {action} scheduler reply")
         code = lines[-2].removeprefix("SHK_RC ")
-        if code != "0":
-            stderr = result.stderr.strip()[-2000:]
-            raise control.transient(f"allocation {action}", stderr) or invalid(
-                f"{action} scheduler query failed (exit {code}): {stderr}"
-            )
         raw = "\n".join(line.removeprefix("SHK_DATA|") for line in lines[:-2]).strip()
+        # scontrol reports an unknown array task or step on stdout, not on stderr.
+        said = (result.stderr.strip() or raw)[-2000:]
+        if code != "0":
+            raise control.transient(f"allocation {action}", said) or invalid(
+                f"{action} scheduler query failed (exit {code}): {said}"
+            )
         if not raw:
             raise invalid(f"missing {action} evidence")
         return raw
