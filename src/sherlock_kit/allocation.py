@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sherlock_kit import control, details, executor, sites
-from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNREACHABLE, Outcome, ShkError
+from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, Outcome, ShkError
 
 if TYPE_CHECKING:
     from sherlock_kit.cli import Context
@@ -177,14 +177,12 @@ class Collector:
     def query(self, action: str, target: str) -> str:
         """Run one fixed read; a slow or unreachable scheduler is never non-membership."""
         remaining = self.deadline - time.monotonic()
-        if remaining <= 0:
-            raise ShkError(
-                EXIT_UNREACHABLE,
-                "timeout",
-                "allocation: evidence deadline exceeded",
-                hint=f"run {sites.command(self.ex.site)} doctor",
+        if remaining > 0:
+            result = executor.run_program(
+                self.ex, "allocation", [action, target], timeout=remaining
             )
-        result = executor.run_program(self.ex, "allocation", [action, target], timeout=remaining)
+        else:
+            result = executor.Result("timeout", site=self.ex.site)
         lines = executor.records(executor.check(result, f"allocation {action}").stdout)
         if (
             len(lines) < 2

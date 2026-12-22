@@ -326,7 +326,9 @@ class AllocationCLI(unittest.TestCase):
         self.data["job"]["50"] = f"{own}\n{sibling}"
         code, report = self.run_cli(job="50")
         self.assertEqual(code, 0, report)
-        self.assertEqual((report["job"]["array_job_id"], report["job"]["array_task_id"]), ("50", "1"))
+        self.assertEqual(
+            (report["job"]["array_job_id"], report["job"]["array_task_id"]), ("50", "1")
+        )
 
     def test_array_element_steps_use_the_logical_step_id(self):
         # Slurm prints an element's step as A_T.S; N.S of the meta id lists every element's step.
@@ -517,7 +519,21 @@ class AllocationCLI(unittest.TestCase):
         self.data["delay"] = {"pidinfo": 10}
         outcome = self.run_cli()
         self.assertRefused(outcome, "allocation", "timeout", 4)
-        self.assertEqual(outcome[1]["hint"], "run shk doctor")
+        self.assertTrue(outcome[1]["hint"].startswith("run shk doctor"), outcome[1])
+
+    def test_a_deadline_that_passed_between_reads_is_the_same_read_timeout(self):
+        from sherlock_kit import allocation, executor
+        from sherlock_kit.cli import Context
+
+        collector = allocation.Collector(Context(executor="local", cwd=self.tmp))
+        collector.deadline = time.monotonic()
+        with patch.object(executor, "run_program") as run:
+            with self.assertRaises(allocation.ShkError) as passed:
+                collector.query("node", self.host)
+            run.assert_not_called()
+        with self.assertRaises(allocation.ShkError) as slow:
+            executor.check(executor.Result("timeout"), "allocation node")
+        self.assertEqual(vars(passed.exception), vars(slow.exception))
 
     def test_caller_hostlists_are_expanded_without_admission_policy(self):
         overlapping = "sh03-01n01,sh03-01n[01-02]"
