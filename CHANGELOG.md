@@ -5,6 +5,9 @@
 - The `status` and `wait` replies no longer have `truncated`, which was always
   false since 0.18.0. A caller that checks it must drop the check.
 
+- The skills no longer name the oldest release for a command: a missing command
+  or flag means that the installed `shk` is out of date.
+
 ## 0.18.0
 
 This release fixes what a full review of the code found, installs one CLI and

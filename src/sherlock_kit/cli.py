@@ -1,4 +1,4 @@
-"""The shk command line: global options, subcommands, JSON output, exit codes (frozen 0.4.0).
+"""The shk command line: global options, subcommands, JSON output, exit codes.
 
 Each command module has register(subparsers), whose subcommands set_defaults(handler=fn) with
 fn(args, ctx) -> Outcome. stdout is the payload as JSON, or its "text" verbatim. A ShkError

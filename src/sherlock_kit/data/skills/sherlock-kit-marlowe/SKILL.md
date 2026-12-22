@@ -11,7 +11,7 @@ Every Marlowe command is `shk --site marlowe ...`. The examples below run where 
 
 ## Setup check
 
-1. Use the user's `shk` on PATH, normally `~/.local/bin/shk`, or the selected project environment's own executable when installed. Check `command -v shk` and `shk --version`. Never run real work from a `source` checkout. Avoid `uv run shk`, which can change a project environment. A release whose `shk --help` lists no `--site` cannot drive Marlowe. Jobs need 0.11.0 or newer, `wait --wake-on` 0.15.0 or newer, `exec` 0.16.0 or newer. Install or update only when authorized. The user installer (`sh install.sh`, or `dotfiles payloads sync shk` on a dotfiles host) updates both personal skills with the CLI. Keep a project's explicit pin unless asked to change it. Read replies by `schema_version` and documented keys (`docs/install.md`).
+1. Use the user's `shk` on PATH, normally `~/.local/bin/shk`, or the selected project environment's own executable when installed. Check `command -v shk` and `shk --version`. Never run real work from a `source` checkout. Avoid `uv run shk`, which can change a project environment. When a command or flag here is missing, `shk` is out of date. Install or update only when authorized. The user installer (`sh install.sh`, or `dotfiles payloads sync shk` on a dotfiles host) updates both personal skills with the CLI. Keep a project's explicit pin unless asked to change it. Read replies by `schema_version` and documented keys (`docs/install.md`).
 2. `shk --site marlowe doctor` is read-only and offline: it checks Python, ssh, rsync, the configuration and the `marlowe-plain` master without dialing. `--remote` adds one read-only call on Marlowe.
 3. In Codex, a sandbox startup failure or local SSH socket `Permission denied` / `Operation not permitted` is not a missing master: request per-command approval for the blocked command and retry once; never disable the sandbox or grant writes to all of HOME.
 4. Marlowe's system Python is older than the required 3.11. Install using a persistent interpreter available on compute nodes, for instance in a micromamba login environment. Resolve `realpath -e "$HOME/.local/bin/shk"` on Marlowe and verify the executable with `--version` before submission. Use that absolute path for each job and every restart. Preserve that installation and interpreter while in use. On a login node `shk --site marlowe ...` runs Slurm locally.
@@ -29,7 +29,7 @@ account = "marlowe-m000000"                # the base project account
 ```
 
 - `account` is required, dry run included: the base account `marlowe-<project id>`, never guessed from `$PROJECT_ID`. Suffixed accounts, `marlowe-users` and an `#SBATCH` line that sets the account are refused.
-- From the repository root, where the Sherlock table is nearest, add `--project-dir marlowe`; without it the command is exit 1 `site_mismatch`. An older shk that reads this file exits 1 `config_invalid`.
+- From the repository root, where the Sherlock table is nearest, add `--project-dir marlowe`; without it the command is exit 1 `site_mismatch`.
 - Never put secrets, partitions, QOS or Slurm paths in the configuration; its keys are in `docs/cli.md`, section "Configuration".
 
 ## Workflow

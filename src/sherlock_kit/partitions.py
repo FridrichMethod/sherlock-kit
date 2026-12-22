@@ -1,4 +1,4 @@
-"""Packaged partition profiles per site, schema_version 1 (frozen 0.4.0).
+"""Packaged partition profiles per site, schema_version 1.
 
 Each site names its own table (sites.Site.partitions): data/partitions.json for Sherlock,
 data/partitions-marlowe.json for Marlowe. The tables never merge, and every function takes the

@@ -396,13 +396,11 @@ def sbatch_argv(
     hold: bool = False,
     account: str | None = None,
 ) -> list[str]:
-    """Sbatch options in the fixed 0.4.0 order; submit.sh appends the staged script path.
+    """Sbatch options in a fixed order; submit.sh appends the staged script path.
 
-    A submission token reaches the job as SHK_SUBMISSION_TOKEN and Slurm Comment; both it and
-    --hold come last, so the argv without them is the 0.4.0 one, with one exception: several
-    GPUs for one task add --nodes=1 after -G, since Slurm could otherwise spread them over nodes
-    that the task does not run on. An account (a site with an account rule) follows --partition;
-    without one the argv is that of a kit without sites.
+    A submission token reaches the job as SHK_SUBMISSION_TOKEN and Slurm Comment. Several GPUs
+    for one task add --nodes=1, since Slurm could otherwise spread them over nodes that the task
+    does not run on. An account is given only on a site with an account rule.
     """
     log = f"{run}/slurm-{'%A_%a' if wanted.array else '%j'}"
     argv = ["sbatch", "--parsable", f"--job-name={name}", f"--partition={wanted.partition}"]

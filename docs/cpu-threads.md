@@ -74,11 +74,10 @@ nor monitors/kills processes based on their OS thread count.
 Guarded argv deliberately starts with `env`, rather than `sbatch`. A project
 controller or frozen native/SubmitLine verifier that insists on argv[0] being
 sbatch must explicitly accept and validate this exact frozen environment prefix
-before enabling the option. The option exists in sherlock-kit 0.6.0 and later;
-a project gets it by upgrading its installed toolkit, together with any
-CLI/config/source hashes it keeps, through its normal reviewed deployment. Do not point a live job at a
-development checkout or change a frozen scientific runtime to bypass its
-source/argv gates.
+before enabling the option. Upgrade the installed toolkit, together with any
+CLI/config/source hashes the project keeps, through its normal reviewed
+deployment. Do not point a live job at a development checkout or change a
+frozen scientific runtime to bypass its source/argv gates.
 
 Tests run actual packaged submit/preflight shell programs against fake Slurm,
 verify the effective payload/container environment despite inherited 52-thread

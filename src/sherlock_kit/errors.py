@@ -1,4 +1,4 @@
-"""Exit codes, ShkError and Outcome: the result contract of every command (frozen 0.4.0).
+"""Exit codes, ShkError and Outcome: the result contract of every command.
 
 0 ok; 1 local error; 2 usage; 3 refused by policy, by a guard before dispatch or by sbatch
 --test-only; 4 Sherlock unreachable without a new login; 5 outcome unknown after a dispatched

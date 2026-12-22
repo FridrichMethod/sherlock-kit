@@ -1,4 +1,4 @@
-r"""Run argv on a site: OpenSSH from a workstation, or locally on the cluster (frozen 0.4.0).
+r"""Run argv on a site: OpenSSH from a workstation, or locally on the cluster.
 
 Result.status is complete, failed (a read exited nonzero), unknown (a mutation exited nonzero
 or timed out after dispatch: never retry it blind), unavailable (ssh exit 255, or no ssh) or

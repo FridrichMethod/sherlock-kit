@@ -1,4 +1,4 @@
-"""Project configuration: [tool.sherlock-kit] in pyproject.toml, else sherlock-kit.toml (frozen 0.4.0).
+"""Project configuration: [tool.sherlock-kit] in pyproject.toml, else sherlock-kit.toml.
 
 discover(project_dir, cwd) reads exactly project_dir when it is given, else the nearest
 directory at or above cwd that has a configuration; None when there is none. parse(table,
