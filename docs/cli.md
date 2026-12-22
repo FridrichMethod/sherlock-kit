@@ -1236,7 +1236,10 @@ immediately before `scontrol release`. N releases an array only while Slurm
 holds it as one record. An array that has split (one submitted with
 `--after-corr`, or one with an element already released) is refused
 `ambiguous`: release each element as `N_TASK`, or cancel the array and resubmit
-it without `--hold`.
+it without `--hold`. A job that is no longer under a user hold is refused `hold`
+while it is pending and `state` once it runs or has ended: after an earlier
+release this normally means that the release took effect, so read
+`shk status --job-id N` instead of retrying.
 
 `requeue --self` has no arbitrary ID option. It requires:
 
