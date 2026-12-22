@@ -247,12 +247,15 @@ def read_script(path: str, owns_comment: bool = False, site: sites.Site = sites.
     owned = (*DENIED_LONG, COMMENT) if owns_comment else DENIED_LONG
     refused = [word for word in directives(data) if denied(word, owned)]
     if refused:
+        account = "the account comes from the project configuration; " if site.account else ""
         raise ShkError(
             EXIT_REFUSED,
             "sbatch_directive",
             f"{path}: #SBATCH {' '.join(refused)} is reserved to shk",
-            hint=f"remove it from the script and use the {sites.command(site)} submit command "
-            "line instead (--submission-token sets Comment; heterogeneous jobs are not supported)",
+            hint=f"remove it from the script; the {sites.command(site)} submit command line has "
+            "options for partition, CPUs, memory, GPUs (--gpus), array, dependencies (--after-ok, "
+            f"--after-corr) and hold, and shk sets the job name; {account}exclude and begin are "
+            "not supported (--submission-token sets Comment; heterogeneous jobs are not supported)",
         )
     return data
 

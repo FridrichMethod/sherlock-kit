@@ -255,6 +255,7 @@ class DirectiveTests(Case):
                 body = f"#!/bin/sh\n\n# note\n#SBATCH {directive}\necho\n".encode()
                 error = self.refused(3, "sbatch_directive", body=body)
                 self.assertIn("command line", error.hint)
+                self.assertNotIn("account", error.hint)
 
     def test_other_directives_and_lines_sbatch_ignores_are_allowed(self):
         for line in self.ALLOWED:

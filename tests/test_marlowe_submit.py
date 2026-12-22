@@ -201,7 +201,8 @@ class MarloweArgv(OnMarlowe, Flow):
         code, out = self.submit("--dry-run")
         self.assertEqual((code, out["error"]), (3, "sbatch_directive"))
         self.assertIn("#SBATCH --account=marlowe-m000000 is reserved to shk", out["message"])
-        self.assertIn("use the shk --site marlowe submit command line", out["hint"])
+        self.assertIn("the shk --site marlowe submit command line", out["hint"])
+        self.assertIn("the account comes from the project configuration", out["hint"])
 
 
 class MarloweAccount(OnMarlowe, Flow):
