@@ -291,8 +291,6 @@ def job_identity(job: dict[str, Any]) -> None:
     # free text (a Comment such as "rerun of ArrayJobId=40 ArrayTaskId=7"), not this job's.
     leading = list(fields)[1:3] == ["ArrayJobId", "ArrayTaskId"]
     array, task = (fields.get("ArrayJobId"), fields.get("ArrayTaskId")) if leading else (None, None)
-    if (array is None) != (task is None):
-        raise invalid("incomplete array identity")
     if array is not None and (
         number(array, "ArrayJobId", positive=True) is None or number(task, "ArrayTaskId") is None
     ):
