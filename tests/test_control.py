@@ -462,35 +462,27 @@ class ThrottledArray(ControlFlow):
         )
         self.assertEqual(self.calls(), [["show", "job", "50_0", "--oneliner"], ["release", "50_0"]])
 
-    def test_unsplit_held_array_is_released_by_its_base_id_only(self):
-        # Before the elements split, one record stands for the whole array and names a task
-        # range: it answers the base id, never one element.
+    def test_unsplit_held_array_is_released_whole_or_by_one_element(self):
+        # Before the elements split, one record stands for the whole array: show job 50 prints
+        # its task range, show job 50_0 prints the same record with ArrayTaskId=0.
         for throttle in (None, "2"):
-            with self.subTest(throttle=throttle):
-                self.calls_file.unlink(missing_ok=True)
-                record = self.held("50", "0-3", throttle=throttle)
-                self.scontrol({
-                    "show job 50 --oneliner": {"out": record},
-                    "show job 50_0 --oneliner": {"out": record},
-                    "release 50": {},
-                    "release 50_0": {},
-                })
-                code, report = self.release_id("50")
-                self.assertEqual(
-                    (code, report.get("action"), report.get("job_id")),
-                    (0, "released", "50"),
-                    report,
-                )
-                code, report = self.release_id("50_0")
-                self.assertEqual((code, report["message"]), (3, "control: SHK_REFUSED id"))
-                self.assertEqual(
-                    self.calls(),
-                    [
-                        ["show", "job", "50", "--oneliner"],
-                        ["release", "50"],
-                        ["show", "job", "50_0", "--oneliner"],
-                    ],
-                )
+            for job, task in (("50", "0-3"), ("50_0", "0")):
+                with self.subTest(throttle=throttle, job=job):
+                    self.calls_file.unlink(missing_ok=True)
+                    record = self.held("50", task, throttle=throttle)
+                    self.scontrol({
+                        f"show job {job} --oneliner": {"out": record},
+                        f"release {job}": {},
+                    })
+                    code, report = self.release_id(job)
+                    self.assertEqual(
+                        (code, report.get("action"), report.get("job_id")),
+                        (0, "released", job),
+                        report,
+                    )
+                    self.assertEqual(
+                        self.calls(), [["show", "job", job, "--oneliner"], ["release", job]]
+                    )
 
     def test_free_text_never_shadows_the_task_of_a_throttled_element(self):
         self.allocation("51", "50", "0")
