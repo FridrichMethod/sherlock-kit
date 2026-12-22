@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The `status` and `wait` replies no longer have `truncated`, which was always
+  false since 0.18.0. A caller that checks it must drop the check.
+
 ## 0.18.0
 
 This release fixes what a full review of the code found, installs one CLI and

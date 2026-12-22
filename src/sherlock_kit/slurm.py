@@ -1131,7 +1131,7 @@ def _status_read(ctx: Context, since: int, selected: list[Selected], every: bool
     ]
     anomalous = any(entry["current"] and entry["current"]["anomalies"] for entry in names)
     return Outcome(
-        {**meta, "names": names, "truncated": False},
+        {**meta, "names": names},
         EXIT_ANOMALY if anomalous else EXIT_OK,
     )
 

@@ -611,8 +611,8 @@ class StatusCancelOccupancyFlows(Flow):
         self.slurm.add("shk.demo.theirs.0123456789", "RUNNING", user="alice")
         code, report = self.shk("status", "--all")
         self.assertEqual(
-            (code, [e["name"] for e in report["names"]], report["truncated"]),
-            (0, [out["name"]], False),
+            (code, [e["name"] for e in report["names"]]),
+            (0, [out["name"]]),
         )
         refused = self.shk("status", "--name", out["name"], "--since", "0")[1]
         self.assertEqual(refused["error"], "spec_invalid")
@@ -715,7 +715,7 @@ class StatusCancelOccupancyFlows(Flow):
         self.knobs(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
         code, report = self.shk("status", "--all")
         found = [(entry["name"], entry["state"]) for entry in report["names"]]
-        self.assertEqual((code, found, report["truncated"]), (0, [(name, "failed")], False))
+        self.assertEqual((code, found), (0, [(name, "failed")]))
 
     def test_jobs_outside_the_sacct_window_are_forgotten(self):
         self.slurm.add(spec.job_name("demo", "default", "old"), "COMPLETED", age_days=30.5)

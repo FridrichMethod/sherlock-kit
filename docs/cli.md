@@ -933,8 +933,8 @@ previous one, since its first read is its baseline.
 ### Reply
 
 The reply is the last read's `status` reply, unchanged (`executor`, the site
-fields, `user`, `host`, `queried_at`, `next_check_after`, `names` and
-`truncated`, which is always false), with `wait` added:
+fields, `user`, `host`, `queried_at`, `next_check_after` and `names`), with
+`wait` added:
 
 ```text
 "wait": {"outcome": "settled" | "failed" | "anomaly" | "max_pending" | "changed" | "timeout",

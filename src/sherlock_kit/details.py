@@ -1,4 +1,4 @@
-"""Lossless own-UID Slurm evidence and compatibility summaries for detailed status."""
+"""Lossless own-UID Slurm evidence, with the entries of plain status, for detailed status."""
 
 from __future__ import annotations
 
@@ -187,10 +187,10 @@ def parse(read: Read, keep: Any, ids: list[str]) -> tuple[dict[str, Any], Rows, 
                 if label == "accounting" and not _allocation_complete(data):
                     report["allocation_evidence_complete"] = False
                     gaps.add(base)
-                legacy = dict(data)
                 if label == "queue":
-                    legacy = {key: data[key] for key in slurm.QUEUE_FIELDS}
-                found.append(slurm._row(legacy))
+                    found.append(slurm._row({key: data[key] for key in slurm.QUEUE_FIELDS}))
+                else:
+                    found.append(slurm._row(data))
                 seen.update(data[key] for key in ("JobID", "JobIDRaw") if data[key] not in MISSING)
             except ValueError:
                 report["malformed"].append({"source": label, "raw": line})
@@ -410,5 +410,5 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
     if unreadable is not None:
         return Outcome({**unreadable.payload(), **meta, "details": report}, unreadable.code)
     anomaly = any(entry["current"] and entry["current"]["anomalies"] for entry in names)
-    payload = {**meta, "names": names, "truncated": False, "details": report}
+    payload = {**meta, "names": names, "details": report}
     return Outcome(payload, EXIT_ANOMALY if anomaly else 0)
