@@ -18,6 +18,8 @@ set -eu
 test -z "${GIT_DIR-}${GIT_INDEX_FILE-}${GIT_WORK_TREE-}" || exit 91
 test "$PWD" = / || exit 92
 test -z "${FAIL_GIT-}" || exit 93
+# git 1.8.3.1 of RHEL 7 knows neither option.
+case " $* " in *" --no-tags "* | *" -C "*) exit 95 ;; esac
 if [ "$1" = clone ] && [ -n "${RACE_LINK-}" ]; then
     ln -s "$HOME/mine" "$RACE_LINK"
 fi
