@@ -105,11 +105,12 @@ class HomeInstallTests(unittest.TestCase):
         self.assertNotIn("Traceback", run.stderr)
         return run
 
-    def replace_python(self, start=":"):
+    def replace_python(self, start=":", base=None):
         """Simulate another installation interpreter, one that runs `start` first."""
         alternate = self.tools / "python3"
         alternate.unlink()
-        driver = f"import sys; sys._base_executable = {str(alternate)!r}; exec(sys.stdin.read())"
+        base = str(base or alternate)
+        driver = f"import sys; sys._base_executable = {base!r}; exec(sys.stdin.read())"
         python = shlex.quote(sys.executable)
         alternate.write_text(
             f"#!/bin/sh\n{start}\n"
@@ -189,6 +190,21 @@ class HomeInstallTests(unittest.TestCase):
         for name in names:
             (self.tools / name).unlink()
             (self.tools / name).symlink_to(new / "python")
+        self.check_active(self.first)
+
+    def test_upgrade_of_a_macos_homebrew_keg_keeps_the_launcher(self):
+        # A macOS framework build reports its keg path, not the name on PATH.
+        keg, opt = self.tmp / "Cellar/python@3/1", self.tmp / "opt/python@3"
+        python = keg / f"bin/python3.{sys.version_info.minor}"
+        self.replace_python(base=python)
+        python.parent.mkdir(parents=True)
+        (self.tools / "python3").rename(python)
+        (self.tools / "python3").symlink_to(python)
+        opt.parent.mkdir()
+        opt.symlink_to(keg)
+        self.sync()
+        opt.unlink()
+        opt.symlink_to(keg.rename(keg.with_name("2")))
         self.check_active(self.first)
 
     def test_launcher_is_independent_of_an_active_venv(self):
