@@ -47,12 +47,15 @@ CLOCK_TIME = re.compile(r"([0-9]+):([0-5][0-9]):([0-5][0-9])")
 ARRAY = re.compile(r"([0-9]+)(?:%([0-9]+))?")
 JOB_ID = re.compile(r"[1-9][0-9]*(?:_[0-9]+)?")  # one --after-ok value: N or N_TASK
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")  # no ",": it rides in --export
-# #SBATCH options that shk sets on the command line or that would bypass the profile.
+# #SBATCH options that shk sets on the command line, that sbatch refuses beside those, or that
+# would bypass the profile.
 DENIED_LONG = (
     "account",
     "exclude",
     "gres",
     "gpus",
+    "cpus-per-gpu",
+    "tres-per-task",
     "partition",
     "array",
     "dependency",
@@ -221,7 +224,10 @@ def denied(word: str, owned: tuple[str, ...] = DENIED_LONG) -> bool:
         option = word[2:].partition("=")[0]
         if not option:
             return False
-        return option.startswith("gpus") or any(name.startswith(option) for name in owned)
+        # --mem-per-* conflicts with shk's --mem; as a name in owned it would also deny --mem.
+        return option.startswith(("gpus", "mem-per-")) or any(
+            name.startswith(option) for name in owned
+        )
     if word.startswith("-"):
         flags = word[1:].lstrip(FLAGS_WITHOUT_VALUE)
         return bool(flags) and flags[0] in DENIED_SHORT
