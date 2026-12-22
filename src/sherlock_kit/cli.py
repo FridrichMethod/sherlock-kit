@@ -43,7 +43,7 @@ from sherlock_kit import (
 )
 from sherlock_kit import config as project_config
 from sherlock_kit import executor as executors
-from sherlock_kit.errors import EXIT_ANOMALY, EXIT_LOCAL, EXIT_OK, Outcome, ShkError
+from sherlock_kit.errors import EXIT_ANOMALY, EXIT_LOCAL, EXIT_OK, Outcome, ShkError, nonempty
 
 MODULES: tuple[ModuleType, ...] = (
     doctor,
@@ -163,7 +163,10 @@ def build_parser(modules: Sequence[ModuleType] = MODULES) -> argparse.ArgumentPa
         "--version", action="store_true", help="print the version and where it came from"
     )
     parser.add_argument(
-        "--project-dir", metavar="DIR", help="read the config from DIR (default: search upward)"
+        "--project-dir",
+        type=nonempty,
+        metavar="DIR",
+        help="read the config from DIR (default: search upward)",
     )
     parser.add_argument(
         "--executor",

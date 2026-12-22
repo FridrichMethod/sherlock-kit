@@ -54,7 +54,14 @@ from typing import TYPE_CHECKING, Any
 
 from sherlock_kit import __version__, executor, sites
 from sherlock_kit.config import ProjectConfig
-from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNREACHABLE, Outcome, ShkError
+from sherlock_kit.errors import (
+    EXIT_LOCAL,
+    EXIT_REFUSED,
+    EXIT_UNREACHABLE,
+    Outcome,
+    ShkError,
+    nonempty,
+)
 
 if TYPE_CHECKING:
     from sherlock_kit.cli import Context
@@ -592,7 +599,7 @@ def manifest(args: argparse.Namespace, _ctx: Context) -> Outcome:
 def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add the push, pull and manifest commands."""
     to = subparsers.add_parser("push", help="rsync LOCAL/ into data_host:REMOTE/ (never deletes)")
-    to.add_argument("local", metavar="LOCAL")
+    to.add_argument("local", type=nonempty, metavar="LOCAL")
     to.add_argument(
         "remote", metavar="REMOTE", help="absolute; below remote_root unless --anywhere"
     )
@@ -604,7 +611,9 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         "verify them, then create LOCAL",
     )
     back.add_argument("remote", metavar="REMOTE")
-    back.add_argument("local", metavar="LOCAL", help="new directory; its parent must exist")
+    back.add_argument(
+        "local", type=nonempty, metavar="LOCAL", help="new directory; its parent must exist"
+    )
     back.add_argument(
         "--validate",
         metavar="NAME",
@@ -618,5 +627,5 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     sums = subparsers.add_parser(
         "manifest", help="write DIR/SHA256SUMS (inside jobs; never uses the network)"
     )
-    sums.add_argument("directory", metavar="DIR")
+    sums.add_argument("directory", type=nonempty, metavar="DIR")
     sums.set_defaults(handler=manifest)

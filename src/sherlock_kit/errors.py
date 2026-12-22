@@ -5,11 +5,12 @@
 mutation, a failed sbatch or scancel included (shk status >= 60 s later); 6 status ok but the
 newest job of a requested name has an anomaly. A ShkError prints {"ok": false, "error": token,
 "message", "hint"}. An Outcome prints its payload as JSON ("ok" defaults to code in (0, 6)), or
-the text of Outcome.text() verbatim.
+the text of Outcome.text() verbatim. nonempty makes an empty directory argument a usage error.
 """
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,3 +50,10 @@ class Outcome:
     def text(cls, text: str, code: int = EXIT_OK) -> Outcome:
         """A result printed verbatim instead of as JSON."""
         return cls({"text": text}, code)
+
+
+def nonempty(text: str) -> str:
+    """A path argument as given; an empty one, which would mean the current directory, is refused."""
+    if not text:
+        raise argparse.ArgumentTypeError("must not be empty (an unset shell variable?)")
+    return text

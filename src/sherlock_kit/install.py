@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sherlock_kit import __version__, sites
-from sherlock_kit.errors import EXIT_LOCAL, EXIT_OK, Outcome, ShkError
+from sherlock_kit.errors import EXIT_LOCAL, EXIT_OK, Outcome, ShkError, nonempty
 
 if TYPE_CHECKING:
     from sherlock_kit.cli import Context
@@ -67,7 +67,7 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         "install-skill", help="copy the sherlock-kit skill (and rules) into a project"
     )
     sherlock_rules = rules_copy(sites.SHERLOCK)
-    skill.add_argument("--project", required=True, type=Path, metavar="DIR")
+    skill.add_argument("--project", required=True, type=nonempty, metavar="DIR")
     skill.add_argument("--client", choices=(*CLIENTS, "all"), default="all")
     skill.add_argument(
         "--rules", choices=KINDS, help=f"also copy these rules to DIR/{sherlock_rules}"
@@ -148,7 +148,7 @@ def copy_state(path: Path, text: str) -> str:
 def install(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk install-skill`: write (or with --check only compare) the site's project copies."""
     home = Path.home().resolve()
-    project = args.project.expanduser().resolve()
+    project = Path(args.project).expanduser().resolve()
     if not project.is_dir() or project == home:
         raise ShkError(
             EXIT_LOCAL,
