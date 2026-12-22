@@ -117,7 +117,8 @@ def _spawn(command: Sequence[str], data: bytes | None, timeout: float) -> tuple[
         try:
             out, err = child.communicate(data, timeout=timeout)
         except BaseException:
-            with suppress(ProcessLookupError):  # the group is already gone, which is the goal
+            # The group is already gone, which is the goal; macOS says EPERM while a zombie is left.
+            with suppress(ProcessLookupError, PermissionError):
                 os.killpg(child.pid, signal.SIGTERM)
                 try:
                     with suppress(subprocess.TimeoutExpired):

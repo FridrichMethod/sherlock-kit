@@ -1,5 +1,6 @@
 """Transport: literal argv, master-only preflight, status mapping, detection."""
 
+import errno
 import io
 import json
 import os
@@ -292,6 +293,18 @@ class LocalExecutorTests(unittest.TestCase):
         self.assertFalse(
             _alive(grandchild), f"sleep outlived the timed-out sh -c: {_describe(grandchild)}"
         )
+
+    def test_a_group_of_zombies_on_macos_keeps_the_outcome_of_a_timeout(self):
+        def killpg(group, number, real=os.killpg):
+            if number == signal.SIGKILL:  # SIGTERM has ended every member
+                raise PermissionError(errno.EPERM, "Operation not permitted")
+            real(group, number)
+
+        ex = executor.LocalExecutor()
+        for mutation, status in ((False, "timeout"), (True, "unknown")):
+            with self.subTest(mutation=mutation), patch.object(executor.os, "killpg", killpg):
+                result = ex.run(["sleep", "5"], timeout=0.3, mutation=mutation)
+                self.assertEqual((result.status, result.stderr), (status, ""))
 
     def test_an_interrupt_kills_the_process_group_and_stdin_stays_the_callers(self):
         # A caller's `while read task; do shk status ...; done` keeps the rest of its list.
