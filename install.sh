@@ -171,6 +171,8 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            print("sherlock-kit: another install is running; retry when it has finished",
+                  file=sys.stderr)
             sys.exit(75)
         install(home, root)
 

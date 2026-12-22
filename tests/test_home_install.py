@@ -251,7 +251,7 @@ class HomeInstallTests(unittest.TestCase):
         self.sync()
         with (self.root / "lock").open("r+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            self.sync(75)
+            self.assertIn("another install is running", self.sync(75).stderr)
         self.check_active(self.first)
         path = self.skills[0] / "SKILL.md"
         path.write_text("local change")
