@@ -82,8 +82,10 @@ probes system configuration and never infers Sherlock from `sbatch` being on
 `PATH`. For Marlowe, whose host names do not identify it, the local test is
 whether its Slurm configuration file exists ([on the cluster](#on-the-cluster)).
 
-Every ssh dial is preceded by `ssh -O check -oBatchMode=yes HOST`, which only
-asks the local control socket:
+Every ssh dial is preceded by
+`ssh -O check -oBatchMode=yes -oProxyCommand=false HOST`, which only asks the
+local control socket (without `-oProxyCommand=false` the client would go on to
+dial when a master accepts the check but does not answer it):
 
 - no master: exit 4 `auth_required`, hint `ssh sherlock-plain` (or
   `ssh -fN sherlock-dtn` for the data host). Only the `-O check` ran;
@@ -106,8 +108,11 @@ authentication attempt, let alone a storm.
 Results map to `complete`, `failed` (a read exited nonzero), `unknown` (a
 mutation exited nonzero or timed out after dispatch: never retried),
 `unavailable` (ssh exit 255, whatever its text, or no ssh) and `timeout` (a
-read); these exit 4 with the hint `run shk doctor`, and a timeout's hint adds
-one retry after a minute and then a higher `command_timeout`. Only the check
+read). The last two exit 4; the hint is `run shk doctor`, and for a timeout
+`run shk doctor --remote`, because a master whose network path died still
+answers the check. If that times out too, the user closes the master with
+`ssh -O exit HOST` and opens it again; if it answers, the read was slow: one
+retry after a minute, then a higher `command_timeout`. Only the check
 before the dial reports `auth_required`. The Sherlock login banner leaves the
 parsed output and goes to stderr once per process, since site rule 12 forbids
 filtering out instruction reminders. A timeout or interrupt ends the child's

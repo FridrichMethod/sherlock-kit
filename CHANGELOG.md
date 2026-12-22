@@ -89,9 +89,17 @@
   system Git of Enterprise Linux 7.
 
 - A read that times out says so (`no complete reply within the timeout`), and
-  its hint adds one retry after a minute and then a higher `command_timeout`;
-  it is still exit 4 `timeout`. A read whose ssh exits 255 after the master
-  check is always `unavailable`: `auth_required` comes only from that check.
+  its hint is `shk doctor --remote`, which tells a dead connection behind a
+  running master (close it with `ssh -O exit HOST` and open it again) from a
+  slow read (retry once after a minute, then raise `command_timeout`); it is
+  still exit 4 `timeout`. The example hosts set `ServerAliveInterval 60`, with
+  which a master ends by itself when its network path died. A read whose ssh
+  exits 255 after the master check is always `unavailable`: `auth_required`
+  comes only from that check.
+
+- The master check before every dial passes `-oProxyCommand=false`, as the dial
+  does: when a master accepted the check but did not answer it, the client went
+  on to a connection of its own.
 
 - A `shk pull` that times out or is interrupted keeps the partly received file,
   and the rerun continues it. The transfer ends with SIGTERM first and SIGKILL

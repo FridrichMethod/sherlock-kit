@@ -170,6 +170,7 @@ Host sherlock-plain
   ControlMaster auto
   ControlPersist yes
   ControlPath ~/.ssh/%C
+  ServerAliveInterval 60
 
 Host sherlock-dtn
   HostName dtn.sherlock.stanford.edu
@@ -177,6 +178,7 @@ Host sherlock-dtn
   ControlMaster auto
   ControlPersist yes
   ControlPath ~/.ssh/%C
+  ServerAliveInterval 60
 ```
 
 These two names are only the defaults of `control_host` and `data_host`; any
@@ -186,6 +188,11 @@ above. Open both masters yourself first (`ssh sherlock-plain`,
 `ssh -fN sherlock-dtn`), then run `shk doctor` from the project directory: it
 checks Python, ssh, rsync, the configuration and both masters without changing
 anything.
+
+`ServerAliveInterval 60` ends a master whose network path died (a sleeping
+laptop, a changed network) after about three minutes (`ServerAliveCountMax` is 3
+by default). Without it such a master keeps answering `ssh -O check` and every
+command times out until TCP gives up; `ssh -O exit HOST` closes it.
 
 `shk push` and `shk pull` need rsync 3.0 or newer (`--protect-args`) first on
 PATH. The rsync that ships with macOS lacks it: install another one, for example
@@ -213,6 +220,7 @@ Host marlowe-plain
   ControlMaster auto
   ControlPersist yes
   ControlPath ~/.ssh/%C
+  ServerAliveInterval 60
 ```
 
 Open it yourself (`ssh marlowe-plain`, with your password and Duo), then run
