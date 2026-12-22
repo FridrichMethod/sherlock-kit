@@ -158,6 +158,17 @@
   remote calls; and the task count comes from `--tasks`. Rerun the user install,
   or `shk install-skill` in a project, to replace the installed skills.
 
+- The skills and guides correct two statements. `--prefer` is soft only in the
+  queue: at submission Slurm rejects a job when no node with a preferred feature
+  can hold it, and `--preflight` does not show that. After an exit 5 a submit
+  landed only if the name shows a job id that it did not have before; comparing
+  `current.job_id` with the one seen before is not enough. They also say that
+  `--resubmit` of an array runs every element again, that array elements must not
+  submit the next stage, that a wait over `--all` inside a job waits for that job
+  too, which id a node look prints for an array element, what a name that is
+  `live` from accounting alone means, and what settles an exit 5 of `release` and
+  `requeue`.
+
 - The Sherlock workstation rules, the Sherlock skill and the guides no longer
   say that pushed files with old modification times may already be
   purge-eligible: Sherlock counts its 90 days from the last write of the
