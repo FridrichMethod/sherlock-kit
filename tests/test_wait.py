@@ -306,6 +306,30 @@ class WaitOutcomes(WaitFlow):
         self.assertEqual(reply["queried_at"], iso(1260))
         self.assertEqual(reply["names"][0]["current"]["anomalies"], [])
 
+    def test_a_new_job_under_the_name_resets_max_pending(self):
+        job = self.slurm.add(self.name(), "PENDING")
+        added = []
+
+        def replace():
+            self.slurm.set(job, "CANCELLED")
+            added.append(self.slurm.add(self.name(), "PENDING"))
+
+        code, reply = self.wait(
+            "--task",
+            "a",
+            "--timeout",
+            "4h",
+            "--max-pending",
+            "20m",
+            changes=[None, replace, None, None, None],
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "max_pending", [self.name()], reads=6)
+        # The new job is idle since its first read at 960 s, not since the first job's at 60 s.
+        self.assertEqual(self.sleeps, [60, 300, 600, 300, 600, 300])
+        self.assertEqual(reply["queried_at"], iso(960 + 1200))
+        self.assertEqual(reply["names"][0]["current"]["job_id"], str(added[0]))
+
     def test_timeout_reads_once_more_at_the_deadline(self):
         self.slurm.add(self.name(), "PENDING")
         code, reply = self.wait("--task", "a", "--timeout", "12m", changes=[None, None])

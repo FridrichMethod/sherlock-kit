@@ -112,7 +112,8 @@ class _Watch:
     listed: bool  # --task or --name: every failed name counts; --all: only one seen live
     wake_on: frozenset[str] = frozenset()  # the requested EVENTS
     seen_live: set[str] = field(default_factory=set)
-    idle_since: dict[str, datetime] = field(default_factory=dict)  # live without a running task
+    # (live name, current job id) without a running task -> the first read that showed it so
+    idle_since: dict[tuple[str, str], datetime] = field(default_factory=dict)
     observed: list[tuple[Any, ...]] | None = None  # what the backoff compares, per name
     delay: timedelta = timedelta(0)
     previous: dict[str, Any] = field(default_factory=dict)  # name -> current of the last read
@@ -158,13 +159,14 @@ class _Watch:
             return "failed", failed
         if not live:
             return "settled", []
-        self.idle_since = {
-            entry["name"]: self.idle_since.get(entry["name"], now)
+        idle = [
+            (entry["name"], entry["current"]["job_id"])
             for entry in live
             if not entry["current"]["tasks"]["running"]
-        }
+        ]
+        self.idle_since = {job: self.idle_since.get(job, now) for job in idle}
         limit = self.max_pending or timedelta.max
-        stuck = [name for name, since in self.idle_since.items() if now - since >= limit]
+        stuck = [name for (name, _), since in self.idle_since.items() if now - since >= limit]
         if stuck:
             return "max_pending", stuck
         if self.events:
