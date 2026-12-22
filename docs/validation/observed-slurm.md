@@ -371,11 +371,18 @@ exceeds the job's memory; `ssh` from one compute node to another; and
 - In the 0.3.0 array, while two tasks ran, the two tasks held by the throttle
   had **no sacct row at all** (no `N_[2-3]` aggregate) and appeared in `squeue`
   only as `N_[2-3%2] PENDING JobArrayTaskLimit`. `shk status` counts them as
-  pending from the `squeue` aggregate. Polled minutes apart during the 0.4.0
-  array, it reported 2 running and the 2 throttle-held tasks pending with none
-  missing, then 2 completed and 2 pending, then `done` with 4 `COMPLETED`, exit
-  codes `0:0` and `cpu_seconds` 2833 marked final, with no anomaly and no
+  pending. Polled minutes apart during the 0.4.0 array, when it still read that
+  aggregate, it reported 2 running and the 2 throttle-held tasks pending with
+  none missing, then 2 completed and 2 pending, then `done` with 4 `COMPLETED`,
+  exit codes `0:0` and `cpu_seconds` 2833 marked final, with no anomaly and no
   restart (verified live with 0.4.0).
+- Without `--array`, `squeue` also folds a requeued or held element into the
+  pending `N_[...]` row while the array has unstarted elements. In a local Slurm
+  25.11.9 lab, an element held after a requeue showed only inside
+  `14_[0-1,8-9]`, and in a row of its own with `--array`; by the Slurm source
+  the fold hides the state REQUEUE_HOLD too. Plain `shk status`, `shk wait` and
+  the read of `shk submit` therefore pass `--array`. The fold of such an element
+  has not been observed on Sherlock.
 - Started array tasks are sacct rows `N_k`, each with its own physical id
   (`JobIDRaw`); the **last task to leave the array keeps the array id as its
   physical id**. In the 0.3.0 array, tasks 0 to 2 got new physical ids and

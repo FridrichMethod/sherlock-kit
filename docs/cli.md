@@ -1694,8 +1694,9 @@ The job writes `out/SHA256SUMS` as its last step (`shk manifest out`, or the
 directory itself; `shk pull` verifies every file against it before the copy
 appears under LOCAL. `manifest` runs inside jobs and never uses the network.
 A file named `SHA256SUMS` in a subdirectory is neither listed nor pulled:
-`manifest` names it in `skipped`, so give the manifest of a single unit another
-name.
+`manifest` names it in `skipped`. A subdirectory that is pulled by itself needs
+its own `SHA256SUMS`; a checksum file that should be pulled with the parent
+directory needs another name.
 
 ## `doctor`
 
