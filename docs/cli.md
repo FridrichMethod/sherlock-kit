@@ -692,11 +692,12 @@ Requeue and array identity. All records are restricted to the current UID.
 **Completeness.** A failed `squeue` or `sacct` read, or a selected name none of
 whose rows parse, exits 1 `malformed_read` like plain status, with `details`
 and without `names`. A failed control read, missing requested IDs or malformed
-rows make `complete` false and retain available facts; a failed control read alone still exits 0. Accounting rows of
-jobs that never had an allocation (AllocCPUS 0, ElapsedRaw 0, no Start and no
-AllocTRES, in any state such as PENDING or `CANCELLED by UID`) are structurally
-complete, and a terminal one has a final zero cost. Missing allocation TRES
-after a job started and restart-history gaps are incomplete.
+rows make `complete` false and retain available facts; a failed control read
+alone still exits 0. Accounting rows of jobs that never had an allocation
+(AllocCPUS 0, ElapsedRaw 0, no Start and no AllocTRES, in any state such as
+PENDING or `CANCELLED by UID`) are structurally complete, and a terminal one has
+a final zero cost. Missing allocation TRES after a job started and
+restart-history gaps are incomplete.
 
 **Selection by job id.** `--job-id` lists one entry per selected base job, in
 job id order; legacy jobs often share a script name, so `duplicate_live`
@@ -1687,8 +1688,9 @@ remotely.
 `remote_root` (`--anywhere` lifts that) and never deletes.
 
 - Pushed files keep their local modification times (`rsync -t`), so a re-push
-  skips unchanged files instead of rewriting them. Directories do not keep
-  theirs, so REMOTE can be a group-writable directory of a labmate.
+  skips unchanged files instead of rewriting them. Directories and
+  symlinks do not keep theirs, so REMOTE can be a group-writable directory of a
+  labmate.
 - REMOTE's parent must already exist. Create a missing one first, for example
   `shk exec -- mkdir -p /scratch/users/USER/demo`.
 - Symlinks are sent as links, not as the files they point to. A link that

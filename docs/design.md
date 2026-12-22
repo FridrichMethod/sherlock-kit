@@ -768,17 +768,17 @@ process on the executor host without a zone, which the constant
 
 ## Transfer
 
-`push` checks the DTN master, then runs `rsync -rlt --protect-args --partial --remote-option=--omit-dir-times`
-into an absolute REMOTE under `remote_root` (unless `--anywhere`) and never
-deletes. `-t` keeps the local modification times: a re-push compares size and
-time and skips unchanged files, where rewriting them would refresh their purge
-clock on scratch, which looks like purge evasion. Directory times are left
-alone, because only the owner of an existing directory may set them; as a
-remote option the flag stays out of the ssh command line, which the DTN checks
-([observed](validation/observed-slurm.md#transfers-through-the-dtn)). With plain `--partial`, a
-push that fails or times out can leave a truncated file under its final name,
-also where a complete older copy was: rerun the push to exit 0 before any job
-reads REMOTE.
+`push` checks the DTN master, then runs `rsync -rlt --protect-args --partial --remote-option=--omit-dir-times --remote-option=--omit-link-times` into an
+absolute REMOTE under `remote_root` (unless `--anywhere`) and never deletes.
+`-t` keeps the local modification times: a re-push compares size and time and
+skips unchanged files, where rewriting them would refresh their purge clock on
+scratch, which looks like purge evasion. The times of directories and symlinks
+are left alone, because only the owner of an existing one may set them; as
+remote options the two flags stay out of the ssh command line, which the DTN
+checks ([observed](validation/observed-slurm.md#transfers-through-the-dtn)).
+With plain `--partial`, a push that fails or times out can leave a truncated
+file under its final name, also where a complete older copy was: rerun the push
+to exit 0 before any job reads REMOTE.
 
 `pull` reads `REMOTE/SHA256SUMS` (GNU `sha256sum` format) through the control
 host and needs it to list every regular file under REMOTE except files named

@@ -2,9 +2,9 @@
 
 push: rsync -rlt LOCAL/ into data_host:REMOTE/ (below remote_root unless --anywhere); it never
 deletes. -t keeps the local modification times, so a re-push skips unchanged files instead of
-rewriting them (and refreshing their scratch purge clock). Directories keep the times the remote
-side gives them: only its owner may set the time of an existing directory, and that failure (exit
-23) would end every push into a labmate's directory after all files had arrived.
+rewriting them (and refreshing their scratch purge clock). Directories and symlinks keep the times
+the remote side gives them: only its owner may set the time of an existing one, and that failure
+(exit 23) would end every push into a labmate's directory after all files had arrived.
 
 pull: read REMOTE/SHA256SUMS through the control host (data/remote/manifest.sh); it must list every
 regular file under REMOTE except SHA256SUMS and .shk* entries, and a REMOTE that find cannot list
@@ -73,8 +73,15 @@ RESERVED_PREFIX = ".shk"
 SUMS_LINE = re.compile(r"([0-9a-fA-F]{64}) [ *](.+)")
 TAIL_CHARS = 500
 LINK_LOST = (12, 255)  # rsync: protocol stream broken; ssh: connection failed
-# As a remote option --omit-dir-times leaves the ssh command line, which the DTN checks, as it was.
-PUSH = ("rsync", "-rlt", "--protect-args", "--partial", "--remote-option=--omit-dir-times")
+PUSH = (
+    "rsync",
+    "-rlt",
+    "--protect-args",
+    "--partial",
+    # Remote options leave the ssh command line, which the DTN checks, as it was.
+    "--remote-option=--omit-dir-times",
+    "--remote-option=--omit-link-times",
+)
 PULL = (
     "rsync",
     "-r",
