@@ -351,6 +351,11 @@ prove || { sleep 60; prove; }
   duplicate with exit 3 and `error` `live` (or `done` or `failed` once the
   stage ended): treat that refusal as already submitted, and any other exit 3
   as a failure.
+- The `submit` line is for a single job. Array elements must not submit the next
+  stage: every element runs the line, several can pass the duplicate check at
+  once, and `$SLURM_JOB_ID` names one element (in one of them the whole array).
+  Submit it once from outside the array with `--after-ok ARRAYJOBID`, the
+  `job_id` of the array's submit reply.
 - A configuration of another site at or above the run directory, such as the
   Sherlock table of a two-cluster repository whose checkout holds the run
   directories, makes `--site marlowe` exit 1 `site_mismatch`; `--project-dir`

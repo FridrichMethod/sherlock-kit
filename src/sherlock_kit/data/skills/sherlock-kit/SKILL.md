@@ -159,7 +159,7 @@ These are project-controller responsibilities; Kit keeps no campaign ledger and 
 
 ## Arrays
 
-For many independent tasks submit one array: `--array N[%M]` runs N tasks (2 to 1000), optionally at most M at a time (`shk update --throttle M` changes M later, in any state); each task reads `$SLURM_ARRAY_TASK_ID` (0 to N-1) and logs to `slurm-%A_%a.*`. Size tasks to at least 10 minutes of real work, ideally 30; never pad with `sleep`.
+For many independent tasks submit one array: `--array N[%M]` runs N tasks (2 to 1000), optionally at most M at a time (`shk update --throttle M` changes M later, in any state); each task reads `$SLURM_ARRAY_TASK_ID` (0 to N-1) and logs to `slurm-%A_%a.*`. Size tasks to at least 10 minutes of real work, ideally 30; never pad with `sleep`. `--resubmit` submits all N elements again in the same run directory, and one index cannot be submitted alone: let the script exit 0 at once when that element's own verified output is complete, so that the rerun computes only what is missing.
 
 ## Status
 
@@ -224,7 +224,7 @@ shk exec -- ssh -oBatchMode=yes -oConnectTimeout=20 NODE bash -s < look.sh
 ```
 
 - One bounded call per look, with every check in the one script and a tool-call timeout: `nvidia-smi`, `ps -u "$(id -u)" -o pid,etime,pcpu,rss,args`, a stack dump of your own process, `ls` or `tail` in the node-local job directory. Never `watch`, a loop, a session left open, `tmux` or `screen` (site rules 1 and 10). Look again only when something needs it, never on a schedule.
-- Begin `look.sh` with `echo "job $SLURM_JOB_ID"` and compare the id with the job you meant: on a node that runs several of your jobs the session joins one of them (by Slurm's default the newest). When the id differs, the look saw that job's GPUs and limits, not those of the job you meant.
+- Begin `look.sh` with `echo "job $SLURM_JOB_ID"` and compare the id with the job you meant (for an array element, with the `job_id_raw` of its record): on a node that runs several of your jobs the session joins one of them (by Slurm's default the newest). When the id differs, the look saw that job's GPUs and limits, not those of the job you meant.
 - Light work only: the session runs inside the job's allocation and counts toward its limits, so a memory-heavy command there can end the job; work belongs in the job script. Inspect only your own processes and never kill one there (site rule 6): end a job with `shk cancel`.
 - The session is a non-login shell without a tty. `SLURM_JOB_ID` is its only `SLURM_` variable; `module`, `ml`, `$SCRATCH`, `$GROUP_HOME`, `$L_SCRATCH_JOB` and `TMPDIR` are unset. `bash -l` there adds `module` and `$SCRATCH`, not `$L_SCRATCH_JOB`: have the job script print `$L_SCRATCH_JOB` and address that directory by its path.
 - The session ends with the job, and the call then returns 255 with `Connection to NODE closed by remote host.`: after a 255 during a look, read `shk status` once, at the usual cadence, before anything else.

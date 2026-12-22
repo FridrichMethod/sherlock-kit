@@ -277,7 +277,10 @@ that the name did not have before the submit.
 - `--gpus N` above 1 with one task adds `--nodes=1`, so that all GPUs are on
   the node where the script runs. For GPUs on several nodes give `--tasks`
   above 1.
-- `--array N[%M]` takes 2 to 1000 tasks.
+- `--array N[%M]` takes 2 to 1000 tasks. `--resubmit` submits all of them again
+  in the same run directory, and one index cannot be submitted alone: let the
+  script exit 0 at once when that element's own verified output is complete, so
+  that the rerun computes only what is missing.
 - `--after-ok` is repeatable and takes several job ids (`--after-ok 111 222`),
   each a single `N` or `N_TASK`: `shk` writes the `--dependency` string itself,
   so a `,` or `?` list is refused. When one of these jobs fails, the job that
