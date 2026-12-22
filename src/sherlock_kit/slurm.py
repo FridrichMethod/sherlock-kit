@@ -944,7 +944,11 @@ def _refuse_existing(
     if state == "live":
         hint = REFUSALS["SHK_LIVE"].hint.format(shk=sites.command(site))
     elif state in ("done", "failed") and not reason:
-        hint = "find the cause, then add --resubmit REASON"
+        hint = (
+            "it completed; to run it again on purpose, add --resubmit REASON"
+            if state == "done"
+            else "find the cause, then add --resubmit REASON"
+        )
     else:
         return
     message = f"{name} is {state} (newest job {found['current']['job_id']})"

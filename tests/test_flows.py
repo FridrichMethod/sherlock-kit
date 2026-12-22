@@ -314,7 +314,11 @@ class SubmitFlows(Flow):
             self.assertEqual(self.submit(*extra), (3, refusal))
         self.slurm.set(int(job), "COMPLETED")
         for extra in ((), ("--resubmit", "")):
-            self.assertEqual(self.submit(*extra)[1]["error"], "done")
+            out = self.submit(*extra)[1]
+            self.assertEqual(
+                (out["error"], out["hint"]),
+                ("done", "it completed; to run it again on purpose, add --resubmit REASON"),
+            )
         code, again = self.submit("--resubmit", "rerun with more data")
         self.assertEqual((code, again["state_before"]), (0, "done"))
         frozen = json.loads((self.shk_dir() / f"{name}.{again['job_id']}.json").read_text())
