@@ -18,7 +18,7 @@ sys.path.insert(0, str(SRC))
 from sherlock_kit import cli, executor, sites, transfer
 from sherlock_kit.errors import ShkError
 
-CHECK = ["-O", "check", "-oBatchMode=yes"]
+CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false"]
 # Every way a command reaches the site of its Context.
 USES = (
     lambda ctx: ctx.site,

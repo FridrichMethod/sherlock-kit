@@ -6,9 +6,11 @@ import json
 import os
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stderr, suppress
@@ -36,7 +38,7 @@ PREFIX = [
     "-oForwardAgent=no",
     "-oProxyCommand=false",
 ]
-CHECK = ["-O", "check", "-oBatchMode=yes"]
+CHECK = ["-O", "check", "-oBatchMode=yes", "-oProxyCommand=false"]
 ARGV = ["printf", "", "a b", "'quote'", "$(id)", "a;b", "new\nline", "*", "--flag"]
 SSH = real_ssh()
 
@@ -221,6 +223,24 @@ class RealOpenSshTests(unittest.TestCase):
         self.assertEqual(state, "not_configured")
         self.assertIn("ControlPath", detail)
         self.assertFalse(self.marker.exists())
+
+    def test_a_master_that_closes_the_check_never_makes_it_dial(self):
+        with (self.tmp / "config").open("a") as stream:
+            stream.write(
+                f"Host closing-master\n  HostName shk-test.invalid\n  ControlPath {self.tmp}/socket\n"
+                f"  ProxyCommand /bin/sh -c 'echo cold > {self.marker}; exit 1'\n"
+            )
+
+        def hang_up():
+            master.accept()[0].close()
+
+        with socket.socket(socket.AF_UNIX) as master:
+            master.bind(str(self.tmp / "socket"))
+            master.listen()
+            threading.Thread(target=hang_up, daemon=True).start()
+            state, detail = executor.master_status("closing-master", self.wrapper("plain", False))
+        self.assertEqual(state, "unavailable", detail)
+        self.assertFalse(self.marker.exists(), "ssh -O check went on to a fresh connection")
 
     @unittest.skipIf(os.geteuid() == 0, "root can traverse a mode-000 directory")
     def test_inaccessible_control_path_is_local_denial(self):
