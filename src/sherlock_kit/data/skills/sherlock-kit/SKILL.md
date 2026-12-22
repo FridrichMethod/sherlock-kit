@@ -111,8 +111,8 @@ tier; OR order does not rank those families. The tier is purely a
 compute-capability ordering, so it applies across projects. `--prefer` is soft
 only in the queue: Slurm tries it first, then the fallback `--constraint`. At
 submission it is a requirement: when no node of the listed partitions has a
-preferred feature and can hold the request, `sbatch` rejects the job (`Requested
-node configuration is not available`, exit 5), even after a passed
+preferred feature and can hold the request, `sbatch` rejects the job
+(`Requested node configuration is not available`, exit 5), even after a passed
 `--preflight`, which tests only `--constraint`. A held job, or one changed with
 `shk update`, is accepted and then pends with `BadConstraints`. Check the models
 with `shk resources --partition P --summary --by sku`, then widen or drop
