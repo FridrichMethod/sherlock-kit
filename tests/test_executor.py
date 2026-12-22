@@ -382,8 +382,10 @@ class SherlockTextTests(unittest.TestCase):
             "timeout": (
                 4,
                 "query: no complete reply within the timeout. tail",
-                "run shk doctor, then retry once after a minute; if it times out again, raise "
-                "command_timeout in the project config",
+                "run shk doctor --remote; if that times out too, the connection behind the master is "
+                "dead: ask the user to close it with ssh -O exit HOST and to open it again; if "
+                "doctor --remote answers, retry once after a minute, then raise command_timeout in "
+                "the project config",
             ),
             "failed": (1, "query: exit 9. tail", None),
         }
@@ -471,8 +473,10 @@ class SiteTransportTests(unittest.TestCase):
             "timeout": (
                 4,
                 "query: no complete reply within the timeout. tail",
-                "run shk --site marlowe doctor, then retry once after a minute; if it times out "
-                "again, raise command_timeout in the project config",
+                "run shk --site marlowe doctor --remote; if that times out too, the connection "
+                "behind the master is dead: ask the user to close it with ssh -O exit HOST and to "
+                "open it again; if doctor --remote answers, retry once after a minute, then raise "
+                "command_timeout in the project config",
             ),
         }
         for status, (code, message, hint) in cases.items():

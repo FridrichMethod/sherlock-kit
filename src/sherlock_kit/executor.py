@@ -371,8 +371,10 @@ def check(result: Result, action: str) -> Result:
             EXIT_UNREACHABLE,
             "timeout",
             f"{action}: no complete reply within the timeout. {tail}".strip(),
-            hint=f"run {shk} doctor, then retry once after a minute; if it times out again, raise "
-            "command_timeout in the project config",
+            hint=f"run {shk} doctor --remote; if that times out too, the connection behind the "
+            "master is dead: ask the user to close it with ssh -O exit HOST and to open it again; "
+            "if doctor --remote answers, retry once after a minute, then raise command_timeout in "
+            "the project config",
         )
     raise ShkError(
         EXIT_UNREACHABLE,
