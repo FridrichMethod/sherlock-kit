@@ -425,18 +425,17 @@ class PullTests(TransferCase):
     def test_a_pull_killed_by_its_timeout_resumes(self):
         (self.remote / "big.bin").write_bytes(os.urandom(4 << 20))
         self.sums()
-        self.configure("transfer_timeout = 2")
+        self.configure("transfer_timeout = 10")
         with patch.object(
             transfer, "PULL", (*transfer.PULL, "--bwlimit=64")
         ):  # about a minute for big.bin
             result = self.pull()
         self.assert_refused(result, 1, "transfer_failed")
-        self.assertEqual(result[1]["message"], "rsync timed out after 2 s")
+        self.assertEqual(result[1]["message"], "rsync timed out after 10 s")
         self.assertIn("transfer_timeout", result[1]["hint"])
-        leftovers = [path.name for path in self.stage.rglob("*")]
-        self.assertTrue(
-            any(re.fullmatch(r"\.big\.bin\.\w{6}", name) for name in leftovers), leftovers
-        )
+        partial = (self.stage / "big.bin").read_bytes()  # what --partial keeps for the rerun
+        self.assertIn(len(partial), range(1, 4 << 20))
+        self.assertTrue((self.remote / "big.bin").read_bytes().startswith(partial))
         self.configure()
         code, body = self.pull()
         self.assertEqual((code, body["action"]), (0, "pulled"), body)

@@ -278,8 +278,9 @@ class LocalExecutorTests(unittest.TestCase):
     def test_timeout_kills_the_whole_process_group(self):
         ex = executor.LocalExecutor(command_timeout=10)
         started = time.monotonic()
-        result = ex.run(["sh", "-c", "sleep 30 & echo $!; wait; echo late"], timeout=0.5)
-        self.assertLess(time.monotonic() - started, 5)
+        stubborn = 'trap "" TERM; sleep 30 & echo $!; wait; echo late'
+        result = ex.run(["sh", "-c", stubborn], timeout=0.5)
+        self.assertLess(time.monotonic() - started, 20)
         self.assertEqual(result.status, "timeout")
         grandchild = int(result.stdout)
         self.addCleanup(_kill, grandchild)

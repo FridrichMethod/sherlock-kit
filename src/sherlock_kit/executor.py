@@ -4,7 +4,8 @@ Result.status is complete, failed (a read exited nonzero), unknown (a mutation e
 or timed out after dispatch: never retry it blind), auth_required or unavailable (ssh exit 255
 with or without authentication text, or no ssh) or timeout (a read). Banner lines leave the
 parsed output and go to stderr once each (site rule 12: never filter out instruction reminders),
-and a timeout or an interrupt kills the child's whole process group.
+and a timeout or an interrupt ends the child's whole process group: SIGTERM, at which rsync
+keeps a partly received file, then SIGKILL after at most 5 s.
 
 Every ssh dial follows `ssh -O check -oBatchMode=yes HOST`, which only asks the local control
 socket: no master is ShkError(4, "auth_required") with the hint `ssh HOST` (`ssh -fN HOST` for
@@ -113,7 +114,7 @@ def records(reply: str) -> list[str]:
 
 
 def _spawn(command: Sequence[str], data: bytes | None, timeout: float) -> tuple[int, bytes, bytes]:
-    """(returncode, stdout, stderr); a timeout or an interrupt kills the process group first."""
+    """(returncode, stdout, stderr); a timeout or an interrupt ends the process group first."""
     with subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
@@ -125,7 +126,12 @@ def _spawn(command: Sequence[str], data: bytes | None, timeout: float) -> tuple[
             out, err = child.communicate(data, timeout=timeout)
         except BaseException:
             with suppress(ProcessLookupError):  # the group is already gone, which is the goal
-                os.killpg(child.pid, signal.SIGKILL)
+                os.killpg(child.pid, signal.SIGTERM)
+                try:
+                    with suppress(subprocess.TimeoutExpired):
+                        child.communicate(timeout=5)  # until every member has closed the pipes
+                finally:
+                    os.killpg(child.pid, signal.SIGKILL)
             raise
     return child.returncode, out, err
 
