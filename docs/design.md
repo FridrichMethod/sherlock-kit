@@ -580,9 +580,9 @@ counts as the newest, but a cancelled one counts as the earliest: a windowed
    no earlier job in the 30-day window that submit reads. When it has one, status still reads
    that job's `done` or `failed` state and `current.job_id`, with `spec_files`
    one higher, and the name still needs `--resubmit`. The attempt landed only
-   if `current.job_id` differs from the one seen before the submit. A
-   deliberate rerun must follow the duplicate and resubmission guards above;
-   the check-then-submit race described below prevents an exactly-once
+   if `current` or `history` shows a job id that the name did not have before
+   the submit. A deliberate rerun must follow the duplicate and resubmission
+   guards above; the check-then-submit race described below prevents an exactly-once
    guarantee.
 
 ## Status, wait, cancel and occupancy

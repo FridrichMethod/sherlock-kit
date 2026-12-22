@@ -266,8 +266,8 @@ A lost reply is exit 5 too, with the client's error text in `detail` when there
 is any. A name whose submission never landed then reads `stale` and submits like
 `new` when it has no earlier job in that 30-day window; when it has one, it
 keeps that job's `done` or `failed` state and `current.job_id` and still needs
-`--resubmit`. The attempt landed only if `current.job_id` differs from the one
-seen before the submit.
+`--resubmit`. The attempt landed only if `current` or `history` shows a job id
+that the name did not have before the submit.
 
 ### Arguments and defaults
 
