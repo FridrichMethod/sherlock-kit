@@ -291,6 +291,40 @@ class LocalExecutorTests(unittest.TestCase):
             _alive(grandchild), f"sleep outlived the timed-out sh -c: {_describe(grandchild)}"
         )
 
+    def test_an_interrupt_kills_the_process_group_and_stdin_stays_the_callers(self):
+        # A caller's `while read task; do shk status ...; done` keeps the rest of its list.
+        script = (
+            "import sys; from sherlock_kit.executor import LocalExecutor; ex = LocalExecutor(); "
+            "ex.run(['cat']); print(sys.stdin.readline(), end='', flush=True); "
+            "ex.run(['sh', '-c', 'sleep 30 & echo $! >\"$1\"; wait', 'sh', sys.argv[1]])"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            pid = Path(tmp) / "pid"
+            with subprocess.Popen(
+                [sys.executable, "-B", "-c", script, str(pid)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env={**os.environ, "PYTHONPATH": str(SRC)},
+                text=True,
+            ) as shk:
+                shk.stdin.write("task-2\n")
+                shk.stdin.close()
+                self.assertEqual(shk.stdout.readline(), "task-2\n")
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline and not (pid.exists() and pid.read_text()):
+                    time.sleep(0.05)
+                shk.send_signal(signal.SIGINT)
+                self.assertNotEqual(shk.wait(timeout=30), 0)
+            grandchild = int(pid.read_text())
+        self.addCleanup(_kill, grandchild)
+        deadline = time.monotonic() + 5
+        while _alive(grandchild) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(
+            _alive(grandchild), f"sleep outlived the interrupt: {_describe(grandchild)}"
+        )
+
     def test_check(self):
         result = executor.Result
         self.assertEqual(executor.check(result("complete", "x"), "read").stdout, "x")
