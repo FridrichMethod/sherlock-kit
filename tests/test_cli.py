@@ -257,6 +257,42 @@ class FrameTests(TempCase):
                 self.assertEqual(caught.exception.code, 2)
                 self.assertIn("usage: shk", err.getvalue())
 
+    def usage_error(self, argv):
+        """The stderr of argv, which the parser itself must refuse with exit 2: nothing runs."""
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            cli.build_parser().parse_args(argv)
+        self.assertEqual(caught.exception.code, 2)
+        return err.getvalue()
+
+    def test_an_empty_directory_argument_is_a_usage_error(self):
+        for name, *argv in (
+            ("LOCAL", "push", "", "/scratch/x"),
+            ("LOCAL", "pull", "/scratch/x", ""),
+            ("DIR", "manifest", ""),
+            ("--project-dir", "--project-dir", "", "doctor"),
+            ("--project", "install-skill", "--project", ""),
+        ):
+            with self.subTest(argv=argv):
+                self.assertIn(f"argument {name}: must not be empty", self.usage_error(argv))
+        self.assertEqual(cli.build_parser().parse_args(["manifest", "."]).directory, ".")
+
+    def test_a_repeated_target_option_is_a_usage_error(self):
+        script = ("--script", "x", "--partition", "normal", "--cpus", "1", "--mem", "1G")
+        identity = ("--expect-name", "n", "--expect-token", "t")
+        for option, *argv in (
+            ("--task", "cancel"),
+            ("--name", "cancel"),
+            ("--task", "submit", *script, "--time", "1h"),
+            ("--job-id", "release", *identity),
+            ("--job-id", "update", *identity, "--time", "1h"),
+            ("--validate", "pull", "/scratch/x", "out"),
+        ):
+            with self.subTest(command=argv[0], option=option):
+                cli.build_parser().parse_args([*argv, option, "1"])
+                error = self.usage_error([*argv, option, "1", option, "2"])
+                self.assertIn(f"argument {option}: given more than once", error)
+
     def test_repeatable_flags_say_so_in_help(self):
         for name in ("allocation", "resources"):
             with self.subTest(command=name):
