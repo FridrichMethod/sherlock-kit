@@ -83,7 +83,8 @@ def strict_fields(raw: str) -> dict[str, str]:
     """Parse one scontrol record line, rejecting control characters.
 
     The first occurrence of a key counts: Slurm prints each key once, and later free text
-    (SubmitLine, Comment) may repeat it.
+    (SubmitLine, Comment) may repeat it. A KEY= inside JobName or a step's Name, which come
+    before other keys, is not told apart.
     """
     if not raw or any(ord(char) < 32 or ord(char) == 127 for char in raw):
         raise invalid("malformed scheduler record")
