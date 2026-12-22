@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sherlock_kit import control, details, executor, sites
-from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNREACHABLE, Outcome, ShkError
+from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, Outcome, ShkError
 
 if TYPE_CHECKING:
     from sherlock_kit.cli import Context
@@ -80,18 +80,21 @@ def process_identity(pid: int) -> tuple[int, int]:
 
 
 def strict_fields(raw: str) -> dict[str, str]:
-    """Parse one scontrol record line, rejecting control characters and duplicate fields."""
+    """Parse one scontrol record line, rejecting control characters.
+
+    The first occurrence of a key counts: Slurm prints each key once, and later free text
+    (SubmitLine, Comment) may repeat it. A KEY= inside JobName or a step's Name, which come
+    before other keys, is not told apart.
+    """
     if not raw or any(ord(char) < 32 or ord(char) == 127 for char in raw):
         raise invalid("malformed scheduler record")
     matches = list(details.FIELD.finditer(raw))
     if not matches or matches[0].start() != 0:
         raise invalid("malformed scheduler fields")
-    result = {}
+    result: dict[str, str] = {}
     for i, match in enumerate(matches):
-        if match[1] in result:
-            raise invalid(f"duplicate scheduler field {match[1]}")
         end = matches[i + 1].start() if i + 1 < len(matches) else len(raw)
-        result[match[1]] = raw[match.end() : end].strip()
+        result.setdefault(match[1], raw[match.end() : end].strip())
     return result
 
 
@@ -175,14 +178,12 @@ class Collector:
     def query(self, action: str, target: str) -> str:
         """Run one fixed read; a slow or unreachable scheduler is never non-membership."""
         remaining = self.deadline - time.monotonic()
-        if remaining <= 0:
-            raise ShkError(
-                EXIT_UNREACHABLE,
-                "timeout",
-                "allocation: evidence deadline exceeded",
-                hint=f"run {sites.command(self.ex.site)} doctor",
+        if remaining > 0:
+            result = executor.run_program(
+                self.ex, "allocation", [action, target], timeout=remaining
             )
-        result = executor.run_program(self.ex, "allocation", [action, target], timeout=remaining)
+        else:
+            result = executor.Result("timeout", site=self.ex.site)
         lines = executor.records(executor.check(result, f"allocation {action}").stdout)
         if (
             len(lines) < 2
@@ -192,14 +193,18 @@ class Collector:
         ):
             raise invalid(f"malformed {action} scheduler reply")
         code = lines[-2].removeprefix("SHK_RC ")
-        if code != "0":
-            stderr = result.stderr.strip()[-2000:]
-            raise control.transient(f"allocation {action}", stderr) or invalid(
-                f"{action} scheduler query failed (exit {code}): {stderr}"
-            )
         raw = "\n".join(line.removeprefix("SHK_DATA|") for line in lines[:-2]).strip()
+        # scontrol reports an unknown array task or step on stdout, not on stderr.
+        said = (result.stderr.strip() or raw)[-2000:]
+        if code != "0":
+            raise control.transient(f"allocation {action}", said) or invalid(
+                f"{action} scheduler query failed (exit {code}): {said}"
+            )
         if not raw:
-            raise invalid(f"missing {action} evidence")
+            message = f"allocation {action}: empty reply (exit 0). {said}".strip()
+            if "Invalid hostlist" in result.stderr:  # scontrol show hostnames exits 0 here too
+                raise invalid(message)
+            raise ShkError(EXIT_LOCAL, "malformed_read", message, hint="retry once after 60 s")
         return raw
 
     def hosts(self, expression: str) -> list[str]:
@@ -285,8 +290,6 @@ def job_identity(job: dict[str, Any]) -> None:
     # free text (a Comment such as "rerun of ArrayJobId=40 ArrayTaskId=7"), not this job's.
     leading = list(fields)[1:3] == ["ArrayJobId", "ArrayTaskId"]
     array, task = (fields.get("ArrayJobId"), fields.get("ArrayTaskId")) if leading else (None, None)
-    if (array is None) != (task is None):
-        raise invalid("incomplete array identity")
     if array is not None and (
         number(array, "ArrayJobId", positive=True) is None or number(task, "ArrayTaskId") is None
     ):
