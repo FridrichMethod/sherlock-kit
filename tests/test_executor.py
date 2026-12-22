@@ -308,10 +308,12 @@ class LocalExecutorTests(unittest.TestCase):
 
     def test_an_interrupt_kills_the_process_group_and_stdin_stays_the_callers(self):
         # A caller's `while read task; do shk status ...; done` keeps the rest of its list.
+        # The sh gets its line only after Popen has returned, so the pid file means "running".
         script = (
             "import sys; from sherlock_kit.executor import LocalExecutor; ex = LocalExecutor(); "
             "ex.run(['cat']); print(sys.stdin.readline(), end='', flush=True); "
-            "ex.run(['sh', '-c', 'sleep 30 & echo $! >\"$1\"; wait', 'sh', sys.argv[1]])"
+            "ex.run(['sh', '-c', 'read go; sleep 30 & echo $! >\"$1\"; wait', 'sh', sys.argv[1]], "
+            "stdin=b'go\\n')"
         )
         with tempfile.TemporaryDirectory() as tmp:
             pid = Path(tmp) / "pid"
