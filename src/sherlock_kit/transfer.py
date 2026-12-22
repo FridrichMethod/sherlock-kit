@@ -2,8 +2,7 @@
 
 push: rsync -rlt LOCAL/ into data_host:REMOTE/ (below remote_root unless --anywhere); it never
 deletes. -t keeps the local modification times, so a re-push skips unchanged files instead of
-rewriting them (and refreshing their scratch purge clock); pushed files that are old locally can
-therefore be purge-eligible on scratch soon after the push.
+rewriting them (and refreshing their scratch purge clock).
 
 pull: read REMOTE/SHA256SUMS through the control host (data/remote/manifest.sh); it must list every
 regular file under REMOTE except SHA256SUMS and .shk* entries, and a REMOTE that find cannot list
@@ -232,11 +231,19 @@ def _read_manifest(control: executor.Executor, remote: str) -> tuple[str, int]:
 def _check_complete(remote: str, count: int, listed: int) -> None:
     if count == listed:
         return
+    if count < listed:
+        hint = (
+            "SHA256SUMS lists files that are not there as regular files: find out which before "
+            "rewriting it. Restore or recompute a lost output; only a temporary file that the "
+            "manifest command itself listed may be dropped"
+        )
+    else:
+        hint = "list every regular file except SHA256SUMS and .shk* entries; " + MANIFEST_HINT
     raise ShkError(
         EXIT_LOCAL,
         "manifest_incomplete",
         f"{remote} holds {count} regular files; SHA256SUMS lists {listed}",
-        hint="list every regular file except SHA256SUMS and .shk* entries; " + MANIFEST_HINT,
+        hint=hint,
     )
 
 
@@ -506,10 +513,18 @@ def pull(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk pull REMOTE LOCAL`: fetch, verify, validate and promote what SHA256SUMS lists."""
     remote, settings = _remote(args.remote), ctx.settings
     if args.validate is not None and args.validate not in settings.validators:
+        if settings.path is None:
+            raise ShkError(
+                EXIT_LOCAL,
+                "validator_unknown",
+                f"no configuration found, so no validator {args.validate!r}",
+                hint="pass --project-dir DIR, where DIR holds the configuration",
+            )
         raise ShkError(
             EXIT_LOCAL,
             "validator_unknown",
-            f"no validator {args.validate!r} in [tool.sherlock-kit.validators]",
+            f"no validator {args.validate!r} in {settings.path}; "
+            f"configured: {', '.join(settings.validators) or 'none'}",
         )
     if args.validate is not None and settings.path and not _owned_by_me(settings.path):
         raise ShkError(

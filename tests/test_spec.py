@@ -208,6 +208,8 @@ class DirectiveTests(Case):
         "-b now+1hour",
         "-bnow",
         "-Hb now",
+        "--wait",
+        "-W",
         "-J other",
         "--job-name=other",
         "-c 2 -p gpu",
@@ -228,6 +230,7 @@ class DirectiveTests(Case):
         "-HG 1",
         "-Ha 0-3",
         "-vHx sh01",
+        "-QW",
         "--comment='unbalanced -p gpu",
         "hetjob",
         "packjob",
@@ -247,6 +250,7 @@ class DirectiveTests(Case):
         "#SBATCH --cpus-per-task=2 --mem-bind=local --tres-bind=gres/gpu:closest",
         "#SBATCH --ntasks-per-gpu=1",
         "#SBATCH -op.log",
+        "#SBATCH --wait-all-nodes=1 --wckey=x -Q",
     )
 
     def test_denylisted_directives_in_the_leading_block_are_refused(self):
@@ -255,6 +259,8 @@ class DirectiveTests(Case):
                 body = f"#!/bin/sh\n\n# note\n#SBATCH {directive}\necho\n".encode()
                 error = self.refused(3, "sbatch_directive", body=body)
                 self.assertIn("command line", error.hint)
+                self.assertIn("shk wait replaces --wait", error.hint)
+                self.assertNotIn("account", error.hint)
 
     def test_other_directives_and_lines_sbatch_ignores_are_allowed(self):
         for line in self.ALLOWED:

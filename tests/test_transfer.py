@@ -361,12 +361,19 @@ class PullTests(TransferCase):
         self.assertIn("SHA256SUMS is missing", unlisted[1]["message"])
         self.assertNotEqual(absent[1]["hint"], unlisted[1]["hint"])
         (self.remote / "extra").write_text("x")
-        self.assert_refused(self.pull(), 1, "manifest_incomplete")
+        extra = self.pull()
+        self.assert_refused(extra, 1, "manifest_incomplete")
+        self.assertIn("list every regular file", extra[1]["hint"])
         (self.remote / "nested" / "log.txt").unlink()
         result = self.pull()
         self.assert_refused(result, 1, "transfer_failed")
         self.assertIn("No such file", result[1]["message"])
         self.assertNotIn("Automated tools", result[1]["message"])
+        (self.remote / "extra").unlink()
+        gone = self.pull()
+        self.assert_refused(gone, 1, "manifest_incomplete")
+        self.assertIn("find out which before rewriting it", gone[1]["hint"])
+        self.assertNotIn("shk manifest", gone[1]["hint"])
 
     def refuse_an_unlistable_directory(self):
         locked = self.remote / "locked"
@@ -452,7 +459,16 @@ class PullTests(TransferCase):
         self.assertEqual(tree(self.dest), self.expected())
 
     def test_validator_gates_promotion(self):
-        self.assert_refused(self.pull("--validate", "nope"), 1, "validator_unknown")
+        unknown = self.pull("--validate", "nope")
+        self.assert_refused(unknown, 1, "validator_unknown")
+        self.assertEqual(
+            (unknown[1]["message"], unknown[1]["hint"]),
+            (
+                f"no validator 'nope' in {self.project / 'sherlock-kit.toml'}; "
+                f"configured: {', '.join(VALIDATORS)}",
+                None,
+            ),
+        )
         self.assertEqual(self.fake.calls(), [])
         result = self.pull("--validate", "bad")
         self.assert_refused(result, 1, "validator_failed")
@@ -464,6 +480,20 @@ class PullTests(TransferCase):
             [c.args[2] for c in spawn.mock_calls if "shk-validate" in c.args[0]], [900]
         )
         self.assertEqual(self.receipt()["validator"], "ok")
+
+    def test_validate_without_a_configuration_says_so(self):
+        self.project = self.tmp / "empty"
+        self.project.mkdir()
+        result = self.pull("--validate", "ok")
+        self.assert_refused(result, 1, "validator_unknown")
+        self.assertEqual(
+            (result[1]["message"], result[1]["hint"]),
+            (
+                "no configuration found, so no validator 'ok'",
+                "pass --project-dir DIR, where DIR holds the configuration",
+            ),
+        )
+        self.assertEqual(self.fake.calls(), [])
 
     def test_validators_run_only_from_a_configuration_the_user_owns(self):
         with patch.object(transfer, "_owned_by_me", return_value=False):
