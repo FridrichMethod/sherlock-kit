@@ -1056,15 +1056,16 @@ class Selected:
 def _selection(args: argparse.Namespace, ctx: Context) -> list[Selected]:
     selected = [Selected(_checked_name(name)) for name in args.name or ()]
     tasks = args.task or []
-    campaigns = args.campaign or ["default"]
-    if len(campaigns) == 1:  # one --campaign serves every --task
+    campaigns = args.campaign or ["default"] * len(tasks)
+    if len(campaigns) == 1 and tasks:  # one --campaign serves every --task
         campaigns = campaigns * len(tasks)
     run_dirs = args.run_dir or [None] * len(tasks)
     if len(campaigns) != len(tasks) or len(run_dirs) != len(tasks):
         raise ShkError(
             EXIT_LOCAL,
             "spec_invalid",
-            "give --campaign once or once per --task, and --run-dir once per --task or not at all",
+            "--campaign and --run-dir go with --task: give --campaign once or once per --task, "
+            "and --run-dir once per --task or not at all",
         )
     for task, campaign, given in zip(tasks, campaigns, run_dirs, strict=True):
         config, name = ctx.require("project"), _task_name(ctx, campaign, task)

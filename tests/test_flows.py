@@ -20,7 +20,7 @@ from fakes import SRC, install_fake_ssh
 from fakes.fakeslurm import FakeSlurm
 
 sys.path.insert(0, str(SRC))
-from sherlock_kit import cli, executor, partitions, slurm, spec
+from sherlock_kit import cli, executor, partitions, slurm, spec, wait
 
 NOW = datetime(2026, 10, 10, 12, 0, tzinfo=UTC)
 NEXT = "2026-10-10T12:01:00Z"
@@ -80,7 +80,7 @@ class Flow(unittest.TestCase):
         )
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
-            code = cli.main(list(argv), modules=[slurm], context=ctx)
+            code = cli.main(list(argv), modules=[slurm, wait], context=ctx)
         return code, json.loads(out.getvalue())
 
     def submit(self, *extra, task="train-a", partition="normal", script="job.sh"):
@@ -646,6 +646,19 @@ class StatusCancelOccupancyFlows(Flow):
             "z",
         )
         self.assertEqual((code, refused["error"]), (1, "spec_invalid"))
+
+    def test_a_campaign_without_a_task_is_refused_before_any_read(self):
+        name = spec.job_name("demo", "one", "a")
+        no_sleep = patch("time.sleep", side_effect=AssertionError("the wait began"))
+        for command in (("status",), ("wait", "--timeout", "1h")):
+            for selection in (("--all",), ("--name", name)):
+                with self.subTest(command=command, selection=selection), no_sleep:
+                    code, out = self.shk(*command, *selection, "--campaign", "one")
+                    self.assertEqual((code, out["error"]), (1, "spec_invalid"))
+                    self.assertIn("--campaign and --run-dir go with --task", out["message"])
+        code, out = self.shk("status", "--job-id", "7", "--campaign", "one")
+        self.assertEqual((code, out["error"]), (1, "spec_invalid"))
+        self.assertEqual(self.slurm.calls(), [])
 
     def test_status_all_without_a_config_keeps_every_shk_name(self):
         (self.tmp / "sherlock-kit.toml").unlink()
