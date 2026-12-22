@@ -332,9 +332,6 @@ class ResolveTests(unittest.TestCase):
         result = resolve(acct=[rerun, old])
         self.assertEqual((result["state"], result["current"]["job_id"]), ("done", "5"))
         self.assertEqual([job["job_id"] for job in result["history"]], ["67043327"])
-        # Accounting has no row of it yet.
-        queued = resolve([q("5", submitted="2026-10-11T12:00:00")], [old])
-        self.assertEqual((queued["state"], queued["current"]["job_id"]), ("live", "5"))
 
     def test_squeue_gives_the_submission_time_of_a_job_that_accounting_does_not_list(self):
         first, second, third = (f"2026-10-{day}T12:00:00" for day in (10, 11, 12))

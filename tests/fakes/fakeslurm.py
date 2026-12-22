@@ -34,7 +34,7 @@ exit 1), FAKE_SBATCH_HANG (queued, then sleep that many seconds), FAKE_SBATCH_CL
 FAKE_SBATCH_STDOUT (queued; when set, printed verbatim instead of the id),
 FAKE_SBATCH_STDOUT_HEX (queued; the bytes that these hex digits name are the stdout, so a test
 can print non-ASCII bytes whatever its own locale), FAKE_SBATCH_QUEUED_RC (queued, the id or
-either stdout knob printed, exit that code: the sbatch --wait shape), FAKE_SCANCEL_RC. Every
+either stdout knob printed, exit that code), FAKE_SCANCEL_RC. Every
 call is recorded with the SBATCH_/SLURM_/SQUEUE_/SACCT_/SCANCEL_ variables it saw. FakeSlurm is
 the test-side API.
 

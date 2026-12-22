@@ -202,7 +202,7 @@ class OutcomeCases:
 
     def test_a_strict_job_id_is_a_submission_whatever_sbatch_exits(self):
         cases = (
-            ("wait", {"FAKE_SBATCH_QUEUED_RC": "7"}),
+            ("nonzero", {"FAKE_SBATCH_QUEUED_RC": "7"}),
             ("cluster", {"FAKE_SBATCH_CLUSTER": "sherlock"}),
             ("both", {"FAKE_SBATCH_QUEUED_RC": "1", "FAKE_SBATCH_CLUSTER": "sh-03.stanford_edu"}),
         )

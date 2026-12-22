@@ -2,10 +2,10 @@
 # Refuses a live NAME, stages RUN_DIR/.shk/NAME.STAMP.{sh,json} and runs sbatch once on the staged
 # script; prints exactly one marker and always exits 0. Before sbatch: SHK_LIVE <ids> or
 # SHK_REFUSED <why> (nothing ran). After sbatch its stdout is the only evidence, whatever the exit
-# code (with --wait that is the exit code of the job): a stdout that is, trailing newlines aside,
-# the one line N or N;cluster with N positive and no leading zero prints SHK_SUBMITTED <jobid> and
-# renames both files to NAME.<jobid>.*; anything else prints SHK_UNPARSED sbatch exit <rc>
-# (+ SHK_ERR| lines) and keeps NAME.STAMP.{sh,json,err}, because the job may or may not exist.
+# code: a stdout that is, trailing newlines aside, the one line N or N;cluster with N positive and
+# no leading zero prints SHK_SUBMITTED <jobid> and renames both files to NAME.<jobid>.*; anything
+# else prints SHK_UNPARSED sbatch exit <rc> (+ SHK_ERR| lines) and keeps NAME.STAMP.{sh,json,err},
+# because the job may or may not exist.
 for v in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do
     case $v in SLURM_CONF) ;; SBATCH_* | SQUEUE_* | SACCT_* | SLURM_* | SHK_SUBMISSION_TOKEN) unset "$v" ;; esac
 done
