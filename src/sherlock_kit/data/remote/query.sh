@@ -45,9 +45,8 @@ while [ $# -ge 2 ]; do
     shift 2
 done
 # --array: otherwise squeue folds a requeued or held element into the pending N_[...] row of its
-# array, which hides its state (REQUEUE_HOLD). SLURM_BITSTR_LEN=0: otherwise Slurm cuts a pending
-# N_[...] task expression at 64 bytes and squeue its whole %i at 31, so a fragmented pending set
-# loses its closing bracket.
+# array, which hides its state (REQUEUE_HOLD). SLURM_BITSTR_LEN=0: otherwise Slurm cuts the task
+# expression of a pending array, which squeue splits here and sacct prints as N_[...], at 64 bytes.
 out=$(env SLURM_BITSTR_LEN=0 squeue -h --array -t all -u "$u" ${names:+"--name=$names"} -o "%i|%T|%P|%j")
 rc=$?
 [ -z "$out" ] || printf "%s\n" "$out" | sed "s/^/SHK_Q|/"
