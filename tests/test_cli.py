@@ -20,7 +20,7 @@ from fakes import ROOT, SRC, install_fake_ssh
 
 sys.path.insert(0, str(SRC))
 import sherlock_kit
-from sherlock_kit import cli
+from sherlock_kit import cli, executor
 from sherlock_kit.errors import Outcome, ShkError
 
 CHECK = ["-O", "check", "-oBatchMode=yes"]
@@ -63,6 +63,21 @@ class VersionTests(TempCase):
         ).stdout
         self.assertRegex(out, VERSION)
         self.assertEqual(sherlock_kit.__version__, "0.17.0")
+
+    def test_a_reader_that_closed_the_pipe_is_no_error(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as closed:
+            done = subprocess.run(
+                [sys.executable, "-B", "-m", "sherlock_kit", "--version"],
+                env={**os.environ, "PYTHONPATH": str(SRC)},
+                cwd=self.tmp,
+                stdout=closed,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
 
     def test_provenance_forms(self):
         tree = self.tmp / "tree"
@@ -187,12 +202,14 @@ class FrameTests(TempCase):
         with self.assertRaises(ShkError) as caught:
             ctx.require("project")
         self.assertEqual((caught.exception.code, caught.exception.token), (1, "config_required"))
+        self.assertIn(f"sherlock-kit.toml in {self.tmp}: missing", caught.exception.message)
         (self.tmp / "sherlock-kit.toml").write_text('project = "p"\n')
         ctx = self.context()
         self.assertEqual(ctx.require("project").project, "p")
         with self.assertRaises(ShkError) as caught:
             ctx.require("project", "remote_root")
         self.assertIn("remote_root", caught.exception.message)
+        self.assertIn("the top level of sherlock-kit.toml", caught.exception.hint)
         self.assertIs(ctx.executor(), ctx.executor())
         self.assertEqual(
             (ctx.executor().host, ctx.data_executor().host), ("sherlock-plain", "sherlock-dtn")
@@ -295,6 +312,21 @@ class DoctorTests(TempCase):
             )
         )
 
+    def test_doctor_warns_about_an_rsync_that_push_and_pull_cannot_use(self):
+        warning = (
+            "push and pull need rsync 3.0 or newer (--protect-args) first on PATH; "
+            "the rsync that ships with macOS lacks it"
+        )
+        tools = install_fake_ssh(self.tmp).bin
+        code, report = self.doctor("--executor", "ssh", "doctor", PATH=str(tools))
+        self.assertEqual((code, report["ok"], report["warnings"]), (0, True, [warning]))
+        self.assertIsNone(report["tools"]["rsync"])
+        (tools / "rsync").write_text('#!/bin/sh\n[ "$1" != --protect-args ]\n')
+        (tools / "rsync").chmod(0o755)
+        code, report = self.doctor("--executor", "ssh", "doctor")
+        self.assertEqual((code, report["ok"], report["warnings"]), (0, True, [warning]))
+        self.assertEqual(self.doctor("--executor", "local", "doctor")[1]["warnings"], [])
+
     def test_remote_doctor(self):
         code, report = self.doctor("--executor", "ssh", "doctor", "--remote")
         self.assertEqual((code, report["remote"]["status"]), (0, "complete"))
@@ -305,6 +337,31 @@ class DoctorTests(TempCase):
         )
         self.assertEqual((code, report["remote"]["status"]), (4, "auth_required"))
         self.assertTrue(all("-O" in c for c in self.fake.calls()))
+        code, report = self.doctor(
+            "--executor", "ssh", "doctor", "--remote", FAKE_SSH_MODE="disconnect"
+        )
+        self.assertEqual(
+            (code, report["ok"], report["remote"]["status"]), (4, False, "unavailable")
+        )
+
+    def test_remote_doctor_missing_tool_and_failed_program(self):
+        reply = "SHK_TOOL sbatch -\n" + "".join(
+            f"SHK_TOOL {tool} /usr/bin/{tool}\n" for tool in ("squeue", "sacct", "sha256sum")
+        )
+        for result, problems in (
+            (
+                executor.Result("complete", reply + "SHK_END\n"),
+                ["sbatch is not on the remote PATH"],
+            ),
+            (executor.Result("failed", returncode=1), []),
+        ):
+            with (
+                self.subTest(status=result.status),
+                patch.object(executor, "run_program", return_value=result),
+            ):
+                code, report = self.doctor("--executor", "ssh", "doctor", "--remote")
+                self.assertEqual((code, report["ok"], report["problems"]), (1, False, problems))
+                self.assertEqual(report["remote"]["status"], result.status)
 
     def test_doctor_local_permission_denial(self):
         code, report = self.doctor(
