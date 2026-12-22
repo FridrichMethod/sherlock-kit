@@ -94,7 +94,7 @@ def accounting(draw):
 
 def resolve_accounting(lines, count=None):
     parsed = slurm.parse_rows([], lines, lambda name: name == NAME)
-    if parsed.malformed or parsed.truncated:
+    if parsed.malformed:
         raise AssertionError("generated accounting rows must parse completely")
     frozen = None if count is None else slurm.SpecFile(BASE, count)
     return slurm.resolve_name(parsed.by_name[NAME], newest_spec=frozen)

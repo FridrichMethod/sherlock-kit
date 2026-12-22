@@ -89,7 +89,6 @@ RUNNING = frozenset({
     "RESIZING",
     "STOPPED",
 })
-MAX_ROWS = 50_000
 CADENCE = timedelta(seconds=60)
 SINCE_DAYS, SINCE_DAYS_ALL = 30, 7
 MAX_SINCE_DAYS = 31  # Sherlock's slurmdbd refuses wider sacct windows ("Too wide of a date range")
@@ -172,7 +171,9 @@ def _grouped(records: list[str]) -> dict[str, list[str]]:
     return grouped
 
 
-def parse_read(stdout: str, tools: Iterable[str], site: sites.Site = sites.SHERLOCK) -> Read:
+def parse_read(
+    stdout: str, tools: Iterable[str], site: sites.Site = sites.SHERLOCK, stderr: str = ""
+) -> Read:
     """A query.sh reply; complete only with SHK_END and SHK_RC 0 from every tool (else exit 1)."""
     records: dict[str, list[str]] = {
         "SHK_Q": [],
@@ -194,7 +195,8 @@ def parse_read(stdout: str, tools: Iterable[str], site: sites.Site = sites.SHERL
         raise ShkError(
             EXIT_LOCAL,
             "malformed_read",
-            f"query incomplete: end={'SHK_END' in facts}, rc={codes}",
+            f"query incomplete: end={'SHK_END' in facts}, rc={codes} "
+            f"{stderr.strip()[-2000:]}".strip(),
             hint=f"retry once after 60 s; {sites.command(site)} doctor --remote checks the "
             "remote tools",
         )
@@ -313,18 +315,17 @@ def _row(fields: dict[str, str]) -> Row:
 
 @dataclass(frozen=True)
 class Rows:
-    """Parsed rows by job name, malformed line counts and whether sacct was cut off."""
+    """Parsed rows by job name and malformed line counts."""
 
     by_name: dict[str, list[Row]]
     malformed: Counter[str | None]  # malformed lines per name; None when no name was readable
-    truncated: bool  # sacct printed more than MAX_ROWS rows
 
 
 def parse_rows(queue: list[str], acct: list[str], keep: Callable[[str], bool]) -> Rows:
-    """Rows of the job names keep() accepts; at most MAX_ROWS sacct rows are read."""
+    """Rows of the job names keep() accepts."""
     by_name: dict[str, list[Row]] = {}
     malformed: Counter[str | None] = Counter()
-    for fields, lines in ((QUEUE_FIELDS, queue), (ACCT_FIELDS, acct[:MAX_ROWS])):
+    for fields, lines in ((QUEUE_FIELDS, queue), (ACCT_FIELDS, acct)):
         for line in lines:
             values = line.split("|", len(fields) - 1)  # JobName is last and may contain "|"
             if len(values) != len(fields):
@@ -338,7 +339,7 @@ def parse_rows(queue: list[str], acct: list[str], keep: Callable[[str], bool]) -
                 found.append(_row(dict(zip(fields, values, strict=True))))
             except ValueError:
                 malformed[name] += 1
-    return Rows(by_name, malformed, truncated=len(acct) > MAX_ROWS)
+    return Rows(by_name, malformed)
 
 
 # ---------------------------------------------------------------- resolution (pure)
@@ -414,7 +415,12 @@ def _deciding_rows(rows: list[Row]) -> tuple[dict[int, Row], dict[int, Row], dic
 def _task_summary(
     deciding: dict[int, Row], restarts: dict[int, set[int]], count: int | None
 ) -> dict[str, Any]:
-    kinds = Counter(_kind(row.state) for row in deciding.values())
+    # squeue -t all, read first, lists every job that still exists: a REQUEUED sacct row that
+    # decides is the last attempt of a job that has ended.
+    kinds = Counter(
+        "failed" if row.from_acct and row.state == "REQUEUED" else _kind(row.state)
+        for row in deciding.values()
+    )
     gaps = [index for index, seen in sorted(restarts.items()) if seen != set(range(max(seen) + 1))]
     return {
         "count": count,
@@ -459,20 +465,26 @@ def _job(rows: list[Row], known_count: int | None) -> Job:
     own layout). A 1-based or stepped legacy array, or one whose early tasks left the sacct
     window, has an unknown count: its state comes from the seen tasks, nothing is missing
     and the cost is not final.
+
+    A bare N row beside array rows is the array's own record, which squeue keeps after its
+    pending tasks were cancelled; it is no task 0. When neither known_count nor an aggregate
+    row covers those tasks, the count is unknown and the job is not done.
     """
-    deciding, accounted, restarts = _deciding_rows(rows)
     single = not any(row.array for row in rows)
+    own = rows if single else [row for row in rows if row.array]
+    unseen = len(own) < len(rows) and all(row.explicit for row in own)
+    deciding, accounted, restarts = _deciding_rows(own)
     width = max(deciding) + 1
     if single:
         count: int | None = 1
     elif known_count:
         count = max(known_count, width)
     else:
-        count = width if len(deciding) == width else None
+        count = width if len(deciding) == width and not unseen else None
     tasks = _task_summary(deciding, restarts, count)
     if tasks["running"] or tasks["pending"]:
         state = "live"
-    elif tasks["completed"] == (len(deciding) if count is None else count):
+    elif not unseen and tasks["completed"] == (len(deciding) if count is None else count):
         state = "done"
     else:
         state = "failed"
@@ -548,7 +560,9 @@ def resolve_name(
 ) -> dict[str, Any]:
     """Pure: one name's rows give {state, current, history, spec_files}.
 
-    The largest base id is the current attempt, and any live job makes the name live.
+    The latest submission is the current attempt (ids wrap at MaxJobId), and any live job makes
+    the name live. A job without a sacct row is too new to have one and so the latest, but a
+    CANCELLED one is the earliest: a windowed sacct never lists a job cancelled while held.
     Without invariants (a legacy name) duplicate_live and unknown_partition do not apply.
     current.ran_on appears only when newest_spec is the current job's and froze a partition set.
     The anomalies read the site's partition table.
@@ -563,7 +577,11 @@ def resolve_name(
     for base, found in sorted(jobs.items()):
         known = newest_spec.task_count if newest_spec and newest_spec.job_id == base else None
         summaries[base] = _job(found, known)
-    base = max(summaries)
+    unlisted = {
+        base: "" if set(job.tasks["by_state"]) == {"CANCELLED"} else "9999"
+        for base, job in summaries.items()
+    }
+    base = max(summaries, key=lambda job: (summaries[job].submitted or unlisted[job], job))
     newest = summaries[base]
     live = [job for job in summaries.values() if job.state == "live"]
     in_set = (
@@ -665,7 +683,12 @@ def _register_submit(subparsers: Subparsers) -> None:
     parser.add_argument("--mem", required=True, help="16G or 16000M")
     parser.add_argument("--time", required=True, help="2h, 90m or H:MM:SS")
     parser.add_argument("--gpus", type=int, default=0)
-    parser.add_argument("--tasks", type=int, default=1)
+    parser.add_argument(
+        "--tasks",
+        type=int,
+        default=1,
+        help="Slurm tasks (--ntasks), default 1; overrides the script",
+    )
     parser.add_argument("--array", metavar="N[%M]", help="N tasks (2-1000), at most M at once")
     parser.add_argument("--constraint")
     parser.add_argument("--prefer", help="preferred node features (Slurm soft constraint)")
@@ -767,8 +790,8 @@ def _register_status(subparsers: Subparsers) -> None:
 def _register_cancel(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser("cancel", help="scancel verified own live jobs of one task/name")
     which = parser.add_mutually_exclusive_group(required=True)
-    which.add_argument("--task")
-    which.add_argument("--name")
+    which.add_argument("--task", action="append")  # a list, so that cancel() sees a repetition
+    which.add_argument("--name", action="append")
     parser.add_argument("--campaign", default="default", help="with --task (default: default)")
     parser.set_defaults(handler=cancel)
 
@@ -806,7 +829,7 @@ def _cadence(ctx: Context) -> dict[str, str]:
 def _read(ctx: Context, query: list[str], tools: tuple[str, ...]) -> tuple[Read, dict[str, Any]]:
     """Run query.sh once: the parsed reply and the fields every read prints."""
     result = executors.check(executors.run_program(ctx.executor(), "query", query), "query")
-    read = parse_read(result.stdout, tools, result.site)
+    read = parse_read(result.stdout, tools, result.site, result.stderr)
     meta = {
         "executor": ctx.executor().kind,
         **sites.reply_fields(result.site),
@@ -844,8 +867,9 @@ def _mutate(
     leave the outcome unknown, whatever the client's message says.
     """
     result = executors.run_program(ctx.executor(), program, args, stdin=stdin, mutation=True)
+    stderr = result.stderr.strip()[-2000:]
     if result.status == "unknown":
-        return Reply("unknown", "no reply", [])
+        return Reply("unknown", f"no reply: {stderr}" if stderr else "no reply", [])
     lines = executors.records(executors.check(result, program).stdout)
     known = (*REFUSALS, *done, "SHK_UNPARSED")
     markers = [line.partition(" ") for line in lines if line.partition(" ")[0] in known]
@@ -857,7 +881,7 @@ def _mutate(
         line.removeprefix("SHK_ERR|") for line in lines if line.startswith("SHK_ERR|")
     ).strip()
     if marker in REFUSALS:
-        raise _refusal(program, marker, value, errors, result.site)
+        raise _refusal(program, marker, value, errors or stderr, result.site)
     if marker == "SHK_UNPARSED":
         evidence = " ".join(part for part in (value, errors[-2000:]) if part)
         detail = f"{program} outcome not confirmed" + (f": {evidence}" if evidence else "")
@@ -1040,19 +1064,22 @@ class Selected:
 def _selection(args: argparse.Namespace, ctx: Context) -> list[Selected]:
     selected = [Selected(_checked_name(name)) for name in args.name or ()]
     tasks = args.task or []
-    campaigns = args.campaign or ["default"]
-    if len(campaigns) == 1:  # one --campaign serves every --task
+    campaigns = args.campaign or ["default"] * len(tasks)
+    if len(campaigns) == 1 and tasks:  # one --campaign serves every --task
         campaigns = campaigns * len(tasks)
     run_dirs = args.run_dir or [None] * len(tasks)
     if len(campaigns) != len(tasks) or len(run_dirs) != len(tasks):
         raise ShkError(
             EXIT_LOCAL,
             "spec_invalid",
-            "give --campaign once or once per --task, and --run-dir once per --task or not at all",
+            "--campaign and --run-dir go with --task: give --campaign once or once per --task, "
+            "and --run-dir once per --task or not at all",
         )
     for task, campaign, given in zip(tasks, campaigns, run_dirs, strict=True):
         config, name = ctx.require("project"), _task_name(ctx, campaign, task)
-        run_dir = spec.run_directory(given, config, name) if given or config.remote_root else None
+        run_dir = None
+        if given is not None or config.remote_root:
+            run_dir = spec.run_directory(given, config, name)
         selected.append(Selected(name, run_dir, {"campaign": campaign, "task": task}))
     return selected
 
@@ -1102,7 +1129,7 @@ def _status_read(ctx: Context, since: int, selected: list[Selected], every: bool
     ]
     anomalous = any(entry["current"] and entry["current"]["anomalies"] for entry in names)
     return Outcome(
-        {**meta, "names": names, "truncated": rows.truncated},
+        {**meta, "names": names, "truncated": False},
         EXIT_ANOMALY if anomalous else EXIT_OK,
     )
 
@@ -1125,11 +1152,14 @@ def status(args: argparse.Namespace, ctx: Context) -> Outcome:
 
 def cancel(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk cancel`: scancel the live jobs of one name (one mutation)."""
-    if args.task is not None:
-        name = _task_name(ctx, args.campaign, args.task)
-        selector = _task_selector(args.task, args.campaign)
+    given = args.task or args.name
+    if len(given) > 1:
+        raise ShkError(EXIT_LOCAL, "spec_invalid", "cancel takes one --task or --name per call")
+    if args.task:
+        name = _task_name(ctx, args.campaign, given[0])
+        selector = _task_selector(given[0], args.campaign)
     else:
-        name = _checked_name(args.name)
+        name = _checked_name(given[0])
         selector = f"--name {name}"
     reply = _mutate(ctx, "cancel", [name], ("SHK_CANCELLED", "SHK_NONE"))
     if reply.marker == "unknown":

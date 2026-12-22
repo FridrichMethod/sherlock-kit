@@ -7,7 +7,9 @@ of field values, or strings split at "|", in details.sh column order; jobs are s
 
 - squeue -o and sacct --delimiter print the separator the caller asks for, and --name selects
   exact job names; rows are never filtered by user or job id, so callers must scope them;
-- squeue without --array folds the pending tasks of one array record into N_[a-b];
+- squeue without --array folds the pending tasks of one array record into N_[a-b], and with them
+  the requeued or held elements of that array with the same partition and name, whose own row
+  (job id, state) it hides;
 - scontrol show job N prints record N and every element whose ArrayJobId is N;
 - sacct refuses windows wider than 31 days ("Too wide of a date range in query").
 
@@ -45,6 +47,7 @@ ACCOUNTING = (
     "Comment",
     "JobName",
 )
+PENDING = ("PENDING", "REQUEUED", "REQUEUE_HOLD")  # Slurm: flags on the base state PENDING
 WINDOW = re.compile(r"now-([0-9]+)days")
 MAX_WINDOW_DAYS = 31
 RECORDED_ENV = ("TZ", "LC_ALL", "SLURM_TIME_FORMAT", "SLURM_BITSTR_LEN")
@@ -107,17 +110,24 @@ def _ranges(indices):
 
 
 def _folded(rows):
-    """squeue without --array: the pending tasks of one array record print as N_[a-b]."""
-    kept, waiting = [], {}
+    """squeue without --array: a pending array record prints once, as N_[a-b].
+
+    The other pending elements of the array, requeued or held, are folded into its row.
+    """
+    kept, records, waiting = [], {}, {}
     for row in rows:
         base, _, task = row[0].partition("_")
         if row[2] == "PENDING" and task.isdecimal() and row[1] == base:
-            waiting.setdefault(base, []).append((int(task), row))
+            records.setdefault((base, row[3], row[-1]), row)
+    for row in rows:
+        base, _, task = row[0].partition("_")
+        array = (base, row[3], row[-1])
+        if row[2] in PENDING and task.isdecimal() and array in records:
+            waiting.setdefault(array, []).append(int(task))
         else:
             kept.append(row)
-    for base, tasks in waiting.items():
-        indices = sorted(task for task, _ in tasks)
-        kept.append([f"{base}_[{_ranges(indices)}]", *tasks[0][1][1:]])
+    for array, indices in waiting.items():
+        kept.append([f"{array[0]}_[{_ranges(sorted(indices))}]", *records[array][1:]])
     return kept
 
 

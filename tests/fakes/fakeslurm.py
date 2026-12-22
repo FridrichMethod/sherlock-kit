@@ -10,10 +10,12 @@ name or a comma-separated list. A restart has started once its elapsed time is a
 
 Live Sherlock facts modelled: array tasks that never started (throttle-held) have no sacct
 row and show in squeue as one N_[a-b%t] PENDING aggregate (reason JobArrayTaskLimit, which
-shk does not read); started tasks are N_k rows with distinct JobIDRaw, except the last task
-to leave the array, which keeps N (query.sh does not ask for JobIDRaw, so the quirk cannot
-confuse the parser); --duplicates prints one row per restart (Restarts 0, 1, ...); squeue
--t all forgets a finished job after MinJobAge; sbatch --parsable prints N or N;cluster;
+shk does not read), into which squeue also folds the requeued and held tasks of the array,
+unless --array asks for one row per task; started tasks are N_k rows
+with distinct JobIDRaw, except the last task to leave the array, which keeps N (query.sh does
+not ask for JobIDRaw, so the quirk cannot confuse the parser); --duplicates prints one row per
+restart (Restarts 0, 1, ...); squeue -t all forgets a finished job after MinJobAge; sbatch
+--parsable prints N or N;cluster;
 slurmdbd refuses sacct windows wider than 31 days; an accounting row that never started has
 AllocCPUS 0; without SLURM_BITSTR_LEN in its environment, squeue cuts the %i of an N_[...]
 aggregate to its first 31 bytes, so a fragmented pending set loses its closing bracket
@@ -55,7 +57,8 @@ import time
 from pathlib import Path
 
 BIN = Path(__file__).resolve().with_name("bin")
-LIVE = {"PENDING", "RUNNING", "SUSPENDED", "COMPLETING", "CONFIGURING", "REQUEUED"}
+PENDING = {"PENDING", "REQUEUED", "REQUEUE_HOLD"}  # Slurm: flags on the base state PENDING
+LIVE = {"RUNNING", "SUSPENDED", "COMPLETING", "CONFIGURING", *PENDING}
 VALUE_FLAGS = ("-u", "-t", "-p", "-o", "-O", "-S", "-E")
 MIN_JOB_AGE = 300  # seconds slurmctld keeps a finished job (counted from submission here)
 MAX_WINDOW_DAYS = 31  # Sherlock's slurmdbd: "Too wide of a date range in query" beyond this
@@ -164,13 +167,13 @@ class FakeSlurm:
 
         _locked(self.path, change)
 
-    def requeue(self, job_id, index=0):
-        """Preempt and requeue task index: one more restart row, pending again."""
+    def requeue(self, job_id, index=0, held=False):
+        """Preempt and requeue task index: one more restart row, pending again (or held)."""
 
         def change(state):
             task = _job(state, job_id)["tasks"][index]
             task[-1].update(state="PREEMPTED", elapsed=30)
-            task.append(_restart("PENDING", task[-1]["cpus"]))
+            task.append(_restart("REQUEUE_HOLD" if held else "PENDING", task[-1]["cpus"]))
 
         _locked(self.path, change)
 
@@ -237,12 +240,15 @@ def _partition(job, restart, queue):
     return job["partition"]
 
 
-def _queue_entries(job):
-    """(squeue %i, newest restart) per line: started tasks one by one, the rest as N_[...]."""
+def _queue_entries(job, each):
+    """(squeue %i, newest restart) per line: one per task, but the pending ones of an array that
+    still has unstarted tasks are one N_[...] line, unless each (--array) is set."""
     newest = [task[-1] for task in job["tasks"]]
     if not job["array"]:
         return [(str(job["id"]), newest[0])]
-    waiting = [i for i, task in enumerate(job["tasks"]) if _never_started(task)]
+    waiting = []
+    if not each and any(_never_started(task) for task in job["tasks"]):
+        waiting = [i for i, top in enumerate(newest) if top["state"] in PENDING]
     entries = [(f"{job['id']}_{i}", top) for i, top in enumerate(newest) if i not in waiting]
     if waiting:
         throttle = job["array"]["throttle"]
@@ -250,7 +256,7 @@ def _queue_entries(job):
         aggregate = f"{job['id']}_[{span}]"
         if "SLURM_BITSTR_LEN" not in os.environ:
             aggregate = aggregate[: FORMAT_STRING_SIZE - 1]
-        entries.append((aggregate, newest[waiting[0]]))
+        entries.append((aggregate, _restart("PENDING")))
     return entries
 
 
@@ -282,7 +288,7 @@ def _format_fields(layout, values):
 def squeue(state, options):
     lines = []
     for job in filter(_in_controller, _selected(state, options)):
-        for job_id, top in _queue_entries(job):
+        for job_id, top in _queue_entries(job, "array" in options):
             if options.get("t") != "all" and top["state"] not in LIVE:
                 continue
             if "O" in options:
