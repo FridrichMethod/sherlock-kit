@@ -1289,9 +1289,9 @@ and Slurm's message in `detail`, and a lost reply is exit 5 too. The `next` read
 settles an exit 5 in `details.jobs[].fields`, not in `names`:
 `Reason=JobHeldUser` with `Priority=0` means that the job is still held and may
 be released again, and any other reason, or a job that has started, that the
-release landed. A requeue landed when the record is no longer the same running
-attempt (`Restarts` is one higher). The `state` `unknown` of an array element
-only marks the partial selection.
+release landed. A requeue landed when `Restarts` is higher than before the
+request; a job that has ended with the same `Restarts` was not requeued. The
+`state` `unknown` of an array element only marks the partial selection.
 
 Slurm ownership checks still apply, and concurrent user changes can race the
 identity read. Checkpoint durability and retry limits belong to the caller.
