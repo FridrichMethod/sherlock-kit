@@ -122,9 +122,9 @@ class Context:
         found = self.config
         missing = list(keys) if found is None else [key for key in keys if not getattr(found, key)]
         if found is None or missing:
-            start = self.cwd or os.getcwd()
-            place = f"in {self.project_dir}" if self.project_dir else f"at or above {start}"
-            where = found.path if found else f"pyproject.toml/sherlock-kit.toml {place}"
+            start = self.project_dir or self.cwd or os.getcwd()
+            place = "in" if self.project_dir else "at or above"
+            where = found.path if found else f"pyproject.toml/sherlock-kit.toml {place} {start}"
             raise ShkError(
                 EXIT_LOCAL,
                 "config_required",
