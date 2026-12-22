@@ -12,8 +12,7 @@ earlier wait). After each read it decides, in this order:
   read of this wait saw live (an older failure that --all finds never counts); with either, a
   name whose current job was pending at the previous read is no longer live, and this read
   shows that job neither as current nor in history: squeue has forgotten a job that was
-  cancelled before it was eligible, which a windowed sacct never lists (not judged when
-  --interval reaches --since: a job can then also end and leave the window unread);
+  cancelled before it was eligible, which a windowed sacct never lists;
 - settled: no listed name is live (a selection without a live name, and with --task or --name
   without a failed one, settles at the first read);
 - max_pending (with --max-pending): a live name whose current job was pending, without a running
@@ -81,7 +80,8 @@ def register(subparsers: Subparsers) -> None:
     parser.add_argument(
         "--max-pending",
         metavar="DUR",
-        help="at least 1m: end when a live name's current job has had no running task for this long",
+        help="at least 1m: end when a live name's current job has been pending, without a running "
+        "task, for this long",
     )
     parser.add_argument(
         "--wake-on",
@@ -114,7 +114,6 @@ class _Watch:
     interval: timedelta
     max_pending: timedelta | None
     listed: bool  # --task or --name: every failed name counts; --all: only one seen live
-    window: timedelta  # --since
     wake_on: frozenset[str] = frozenset()  # the requested EVENTS
     seen_live: set[str] = field(default_factory=set)
     # (name, current job id), pending without a running task -> the first read that showed it so
@@ -160,12 +159,9 @@ class _Watch:
         ]
         live = [entry for entry in entries if entry["state"] == "live"]
         self.seen_live.update(entry["name"] for entry in live)
-        if self.interval < self.window:
-            shown = {job["job_id"] for e in entries for job in (e["current"], *e["history"]) if job}
-            judged = {entry["name"] for entry in entries if entry["state"] in ("live", "failed")}
-            failed += [
-                name for name, job in self.idle_since if job not in shown and name not in judged
-            ]
+        shown = {job["job_id"] for e in entries for job in (e["current"], *e["history"]) if job}
+        judged = {entry["name"] for entry in entries if entry["state"] in ("live", "failed")}
+        failed += [name for name, job in self.idle_since if job not in shown and name not in judged]
         if failed:
             return "failed", failed
         if not live:
@@ -221,8 +217,7 @@ def wait(args: argparse.Namespace, ctx: Context) -> Outcome:
     pending = args.max_pending
     max_pending = None if pending is None else duration("--max-pending", pending, "at least 1m")
     wake_on = frozenset(args.wake_on or ())
-    window = timedelta(days=slurm._since(args, ctx.site))
-    watch = _Watch(interval, max_pending, listed=not args.all, window=window, wake_on=wake_on)
+    watch = _Watch(interval, max_pending, listed=not args.all, wake_on=wake_on)
     read = slurm.status_reader(args, ctx)
     started = ctx.clock()
     deadline = started + timeout

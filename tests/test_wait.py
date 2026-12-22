@@ -279,17 +279,6 @@ class WaitOutcomes(WaitFlow):
         self.assertEqual(code, 0)
         self.assert_outcome(reply, "settled", reads=4)
 
-    def test_a_job_that_can_leave_the_window_between_two_reads_is_no_failure(self):
-        for interval, outcome, names in (("23h", "failed", [self.name()]), ("24h", "settled", [])):
-            with self.subTest(interval=interval):
-                job = self.slurm.add(self.name(), "PENDING")
-                code, reply = self.wait(
-                    *("--all", "--since", "1", "--timeout", "72h", "--interval", interval),
-                    changes=[partial(self.slurm.forget, job)],
-                )
-                self.assertEqual(code, 0)
-                self.assert_outcome(reply, outcome, names, reads=2)
-
     def test_an_anomaly_ends_the_wait_with_exit_6(self):
         first = self.slurm.add(self.name("a"), "RUNNING")
         self.slurm.add(self.name("b"), "RUNNING")
