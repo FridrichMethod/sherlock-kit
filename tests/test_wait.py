@@ -264,6 +264,21 @@ class WaitOutcomes(WaitFlow):
         self.assert_outcome(reply, "settled", reads=2)
         self.assertEqual([job["state"] for job in reply["names"][0]["history"]], ["failed"])
 
+    def test_a_cancelled_duplicate_of_a_running_job_neither_fails_nor_idles_its_name(self):
+        running = self.slurm.add(self.name(), "RUNNING")
+        duplicate = self.slurm.add(self.name(), "CANCELLED")  # the current job, until forgotten
+
+        def finish():
+            self.slurm.forget(duplicate)
+            self.slurm.set(running, "COMPLETED")
+
+        code, reply = self.wait(
+            *("--task", "a", "--timeout", "2h", "--interval", "1m", "--max-pending", "2m"),
+            changes=[None, None, finish],
+        )
+        self.assertEqual(code, 0)
+        self.assert_outcome(reply, "settled", reads=4)
+
     def test_a_job_that_can_leave_the_window_between_two_reads_is_no_failure(self):
         for interval, outcome, names in (("23h", "failed", [self.name()]), ("24h", "settled", [])):
             with self.subTest(interval=interval):

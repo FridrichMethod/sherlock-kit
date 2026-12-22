@@ -10,15 +10,15 @@ earlier wait). After each read it decides, in this order:
 - failed: with --task or --name, a listed name is failed now, at any read, the first included (so
   a job that fails before the first read counts); with --all, a name is failed now that an earlier
   read of this wait saw live (an older failure that --all finds never counts); with either, a
-  name that was live without a running task at the previous read is no longer live, and this
-  read shows its job of then neither as current nor in history: squeue has forgotten a job
-  that was cancelled before it was eligible, which a windowed sacct never lists (not judged
-  when --interval reaches --since: a job can then also end and leave the window unread);
+  name whose current job was pending at the previous read is no longer live, and this read
+  shows that job neither as current nor in history: squeue has forgotten a job that was
+  cancelled before it was eligible, which a windowed sacct never lists (not judged when
+  --interval reaches --since: a job can then also end and leave the window unread);
 - settled: no listed name is live (a selection without a live name, and with --task or --name
   without a failed one, settles at the first read);
-- max_pending (with --max-pending): a live name whose current job had no running task at every
-  read since the wait first read it so, for at least that long on Context.clock; a read with a
-  running task resets the name;
+- max_pending (with --max-pending): a live name whose current job was pending, without a running
+  task, at every read since the wait first read it so, for at least that long on Context.clock; a
+  read with a running task resets the name;
 - changed (with --wake-on): a name had a requested event since the previous read of this wait,
   with the same current job id at both reads: a running task after none (start), more failed
   tasks (task-failed), or a higher max_restart or more tasks in REQUEUE_HOLD (requeue); the
@@ -114,10 +114,10 @@ class _Watch:
     interval: timedelta
     max_pending: timedelta | None
     listed: bool  # --task or --name: every failed name counts; --all: only one seen live
-    window: timedelta  # --since: sacct lists every job that ended in it
+    window: timedelta  # --since
     wake_on: frozenset[str] = frozenset()  # the requested EVENTS
     seen_live: set[str] = field(default_factory=set)
-    # (live name, current job id) without a running task -> the first read that showed it so
+    # (name, current job id), pending without a running task -> the first read that showed it so
     idle_since: dict[tuple[str, str], datetime] = field(default_factory=dict)
     observed: list[tuple[Any, ...]] | None = None  # what the backoff compares, per name
     delay: timedelta = timedelta(0)
@@ -173,7 +173,7 @@ class _Watch:
         idle = [
             (entry["name"], entry["current"]["job_id"])
             for entry in live
-            if not entry["current"]["tasks"]["running"]
+            if entry["current"]["tasks"]["pending"] and not entry["current"]["tasks"]["running"]
         ]
         self.idle_since = {job: self.idle_since.get(job, now) for job in idle}
         limit = self.max_pending or timedelta.max
