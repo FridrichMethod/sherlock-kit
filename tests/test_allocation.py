@@ -510,9 +510,11 @@ class AllocationCLI(unittest.TestCase):
                 self.assertRefused(outcome, message, "malformed_read")
                 self.assertEqual(outcome[1]["hint"], "retry once after 60 s")
         del self.data["empty"]
-        outcome = self.run_cli("--hostlist", "demo[1-2")
-        self.assertRefused(outcome, "Invalid hostlist: demo[1-2")
-        self.assertIsNone(outcome[1]["hint"])
+        for expression in ("demo[1-2", "demo[1-2" + ",demo3" * 400):
+            with self.subTest(length=len(expression)):
+                outcome = self.run_cli("--hostlist", expression)
+                self.assertRefused(outcome, f"Invalid hostlist: {expression}"[-2000:])
+                self.assertIsNone(outcome[1]["hint"])
 
     def test_scheduler_timeout_is_a_read_timeout(self):
         (self.tmp / "sherlock-kit.toml").write_text("command_timeout = 2\n")

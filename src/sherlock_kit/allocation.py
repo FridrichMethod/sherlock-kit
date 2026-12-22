@@ -201,7 +201,7 @@ class Collector:
             )
         if not raw:
             message = f"allocation {action}: empty reply (exit 0). {said}".strip()
-            if "Invalid hostlist" in said:  # scontrol show hostnames exits 0 here too
+            if "Invalid hostlist" in result.stderr:  # scontrol show hostnames exits 0 here too
                 raise invalid(message)
             raise ShkError(EXIT_LOCAL, "malformed_read", message, hint="retry once after 60 s")
         return raw
