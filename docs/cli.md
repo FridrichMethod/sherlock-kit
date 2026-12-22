@@ -251,8 +251,7 @@ The submission is accepted only when the stdout of `sbatch` is, trailing
 newlines aside, one line holding a strict job id, `N` or `N;CLUSTER` with N a
 positive decimal integer without a leading zero, matched as ASCII digits
 whatever the login locale: exit 0 `submitted`, and the staged files are renamed
-to the job id, whatever exit code `sbatch` returned (`sbatch --wait` returns
-the job's).
+to the job id, whatever exit code `sbatch` returned.
 
 Every other result once `sbatch` has started is outcome unknown, never a
 refusal:

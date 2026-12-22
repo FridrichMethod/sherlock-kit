@@ -551,9 +551,8 @@ counts as the newest, but a cancelled one counts as the earliest: a windowed
      returned, so both are matched as ASCII bytes whatever the login locale
      (digits or letters of another script are never an id). The id reaches
      the client only in the controller's success response, so it is positive
-     evidence of acceptance whatever exit code `sbatch` returned
-     (`sbatch --wait` returns the job's exit code). The staged files are
-     renamed to the job id. Nothing else is ever read as a job id.
+     evidence of acceptance whatever exit code `sbatch` returned. The staged
+     files are renamed to the job id. Nothing else is ever read as a job id.
    - `SHK_UNPARSED`, with the `sbatch` exit code and Slurm's stderr as
      evidence: every other result once `sbatch` has started, whether it exited
      0 or not. The outcome is unknown, exit 5, with the reply
