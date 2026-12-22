@@ -413,16 +413,15 @@ def _deciding_rows(rows: list[Row]) -> tuple[dict[int, Row], dict[int, Row], dic
     return deciding, accounted, restarts
 
 
-def _task_kind(row: Row) -> str:
-    # squeue -t all, read first, lists every job that still exists: a REQUEUED sacct row that
-    # decides is the last attempt of a job that has ended.
-    return "failed" if row.from_acct and row.state == "REQUEUED" else _kind(row.state)
-
-
 def _task_summary(
     deciding: dict[int, Row], restarts: dict[int, set[int]], count: int | None
 ) -> dict[str, Any]:
-    kinds = Counter(_task_kind(row) for row in deciding.values())
+    # squeue -t all, read first, lists every job that still exists: a REQUEUED sacct row that
+    # decides is the last attempt of a job that has ended.
+    kinds = Counter(
+        "failed" if row.from_acct and row.state == "REQUEUED" else _kind(row.state)
+        for row in deciding.values()
+    )
     gaps = [index for index, seen in sorted(restarts.items()) if seen != set(range(max(seen) + 1))]
     return {
         "count": count,
@@ -437,15 +436,13 @@ def _task_summary(
 
 
 def _final(deciding: dict[int, Row], accounted: dict[int, Row], count: int | None) -> bool:
-    """Whether sacct holds every task in the ended state that decides it.
+    """Whether sacct holds every task in the state that decides it.
 
-    Only then is the cost final: squeue can show the end before slurmdbd has the row. An
-    unknown task count never proves that every task was seen.
+    Only then is the cost of an ended job final: squeue can show the end before slurmdbd has the
+    row. An unknown task count never proves that every task was seen.
     """
     return count is not None and all(
-        index in accounted
-        and _task_kind(deciding[index]) in ("completed", "failed")
-        and accounted[index].state == deciding[index].state
+        index in accounted and accounted[index].state == deciding[index].state
         for index in range(count)
     )
 
@@ -505,7 +502,9 @@ def _job(rows: list[Row], known_count: int | None) -> Job:
         cost={
             "cpu_seconds": sum(row.cpu_seconds for row in rows),
             "gpu_seconds": sum(row.gpu_seconds for row in rows),
-            "final": not tasks["incomplete_history"] and _final(deciding, accounted, count),
+            "final": state != "live"
+            and not tasks["incomplete_history"]
+            and _final(deciding, accounted, count),
         },
         partition_texts=frozenset(row.partition for row in rows),
     )
