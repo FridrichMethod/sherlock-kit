@@ -365,7 +365,7 @@ def run_program(
 
 
 def check(result: Result, action: str) -> Result:
-    """The result when complete; else ShkError 5 (unknown), 1 (failed) or 4 (unreachable)."""
+    """The result when complete; else ShkError 5 (unknown), 1 (failed) or 4 (unreachable, timeout)."""
     if result.status == "complete":
         return result
     tail, shk = result.stderr.strip()[-2000:], sites.command(result.site)
@@ -379,6 +379,14 @@ def check(result: Result, action: str) -> Result:
     if result.status == "failed":
         raise ShkError(
             EXIT_LOCAL, "remote_failed", f"{action}: exit {result.returncode}. {tail}".strip()
+        )
+    if result.status == "timeout":  # a slow read, or a dead link behind a live master
+        raise ShkError(
+            EXIT_UNREACHABLE,
+            "timeout",
+            f"{action}: no complete reply within the timeout. {tail}".strip(),
+            hint=f"run {shk} doctor, then retry once after a minute; if it times out again, raise "
+            "command_timeout in the project config",
         )
     raise ShkError(
         EXIT_UNREACHABLE,

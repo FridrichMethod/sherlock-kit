@@ -348,7 +348,12 @@ class SherlockTextTests(unittest.TestCase):
         cases = {
             "auth_required": (4, *unreachable),
             "unavailable": (4, *unreachable),
-            "timeout": (4, *unreachable),
+            "timeout": (
+                4,
+                "query: no complete reply within the timeout. tail",
+                "run shk doctor, then retry once after a minute; if it times out again, raise "
+                "command_timeout in the project config",
+            ),
             "unknown": (
                 5,
                 "query: dispatched, outcome unknown. tail",
@@ -438,7 +443,12 @@ class SiteTransportTests(unittest.TestCase):
         unreachable = ("query: Marlowe unreachable. tail", "run shk --site marlowe doctor")
         cases = {
             "unavailable": (4, *unreachable),
-            "timeout": (4, *unreachable),
+            "timeout": (
+                4,
+                "query: no complete reply within the timeout. tail",
+                "run shk --site marlowe doctor, then retry once after a minute; if it times out "
+                "again, raise command_timeout in the project config",
+            ),
             "unknown": (
                 5,
                 "query: dispatched, outcome unknown. tail",
