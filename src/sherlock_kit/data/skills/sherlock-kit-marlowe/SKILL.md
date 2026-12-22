@@ -64,7 +64,7 @@ shk --site marlowe pull /scratch/m000000/USER/demo/runs/NAME/out results/NAME
 Act on `wait.outcome`, and on `wait.events` after any outcome besides that outcome's action:
 
 - `settled` (no name live): check that each is `done`, then pull.
-- `failed` (with `--all`, only a name the wait saw live): diagnose first; resubmit only with a found cause and within the authorization. A job submitted with `--after-ok` on the failed job never runs, not even after the resubmission, which has a new job id: within the same authorization cancel it and submit it again with `--after-ok NEWID` and `--resubmit`.
+- `failed` (with `--all`, only a name the wait saw live): when its entry is missing or not `failed`, its pending job was cancelled before it could start, so do not pull; else diagnose first; resubmit only with a found cause and within the authorization. A job submitted with `--after-ok` on the failed job never runs, not even after the resubmission, which has a new job id: within the same authorization cancel it and submit it again with `--after-ok NEWID` and `--resubmit`.
 - `anomaly` (exit 6): stop and report.
 - `max_pending`: read `current.tasks.by_state` (a REQUEUE_HOLD job stays live: report it as the rules say) and `shk --site marlowe resources --partition preempt --summary`, and consider a shorter walltime with `shk --site marlowe update`.
 - `start`: the job runs. `task-failed`: diagnose those elements as for `failed` while the rest run; every running element is billed, so decide with the user whether to cancel what cannot succeed.

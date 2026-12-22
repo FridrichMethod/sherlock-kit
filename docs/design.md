@@ -411,10 +411,10 @@ shk.<project>.<slug(task)[:20]>.<sha256(canonical([project, campaign, task]))[:1
 
 At most 60 characters of `[a-z0-9.-]`. Retries reuse the name; the most recently
 submitted job under a name is the current job and older ones are history. The
-order is that of accounting's Submit time, since job ids start again once
-MaxJobId is reached. A job without an accounting row is too new to have one and
-counts as the newest, but a cancelled one counts as the earliest: a windowed
-`sacct` never lists a job that was cancelled while held. The `.` separator makes
+order is that of the submission time, the earliest that `squeue` or `sacct`
+shows for the job, since job ids start again once MaxJobId is reached. `squeue`
+is needed because a windowed `sacct` has no row of a job that is seconds old or
+that was cancelled while held. The `.` separator makes
 `shk.<project>.` an unambiguous prefix for `status --all`.
 
 ## Submit
@@ -510,7 +510,8 @@ counts as the newest, but a cancelled one counts as the earliest: a windowed
    `SACCT_*` and `SLURM_*` (except `SLURM_CONF`); `doctor.sh` and
    `manifest.sh` call none. Each `squeue` and `sacct` call that prints job ids
    then sets `SLURM_BITSTR_LEN=0`, so the tasks of a pending `N_[...]` aggregate
-   are never cut ([source-confirmed](validation/observed-slurm.md#arrays)).
+   are never cut ([source-confirmed](validation/observed-slurm.md#arrays)), and
+   each one that prints times sets `TZ=UTC` and `SLURM_TIME_FORMAT=standard`.
    `--array` prints a row per pending task, so that a requeued or held one shows
    its state; without it `squeue` folds it into the aggregate.
    A reply of any remote program is a sequence of
@@ -642,7 +643,8 @@ when each live name's current job has shown no running task, the previous read's
 state, current job id and task counts per name, with `--wake-on` each name's
 current job at the previous read, and the current delay; nothing is written. The
 loop ends by itself, at the first of an anomaly (exit 6), a failed name (with
-`--all`, one it saw live), no live name, the optional `--max-pending` bound,
+`--all`, one it saw live; also one whose pending job of the previous read no
+source lists any more), no live name, the optional `--max-pending` bound,
 with `--wake-on` a requested event, and the required `--timeout` of at most 168
 hours. Its reads
 are at least 60 s apart by construction, and its first read comes at least 60 s
@@ -844,8 +846,9 @@ The pull contract is payload-only:
   ([observed live](validation/observed-slurm.md#accounting)): a job held until
   it was cancelled leaves no row for a name query, so once the controller
   purges it the name reads as `new` or `stale`.
-  `sacct --jobs` still finds it. When the name has another job, that one is the
-  current job as soon as the held one is cancelled. Sherlock also refuses
+  `sacct --jobs` still finds it. When the name has an earlier job, that one is
+  current again after the purge, so a cancelled rerun of a done task then reads
+  `done`; a `wait` that saw the rerun pending ends with `failed`. Sherlock also refuses
   `sacct` windows much wider than 30 days (`Too wide of a date range in query`
   at 45 days) and keeps
   no job Comment in accounting, so a submission token is visible as a Comment
@@ -866,8 +869,10 @@ The pull contract is payload-only:
 - `wait` decides from its reads alone. A task that ran only between two reads
   counts as never running for `--max-pending`; with `--all`, a name that failed
   before the first read does not give `failed` (with `--task` or `--name` any
-  listed failed name does); and a name that failed and was resubmitted between
-  two reads reads as live. The `--wake-on` events compare two reads of one
+  listed failed name does); a name that failed and was resubmitted between
+  two reads reads as live; and a pending job that was cancelled, with a rerun
+  submitted and finished before the next read, gives `failed` although the
+  entry reads `done`. The `--wake-on` events compare two reads of one
   wait: a start before a wait's first read, any change between two waits and
   a requeue that accounting lists only after the last read (about 2 minutes
   after the requeue: between 95 and 216 s in one observation on Sherlock)

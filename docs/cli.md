@@ -598,7 +598,8 @@ and `--job-id` add one `scontrol show job` per queued base job id).
   NODE_FAIL or REQUEUED attempt and a restart whose earlier attempt is not
   visible are not anomalies; they show in `max_restart`, `tasks.by_state` and
   `tasks.incomplete_history`. A task counts as failed when a REQUEUED attempt
-  in accounting is its last and `squeue` no longer lists it: its job has ended.
+  in accounting is its last and `squeue` no longer lists it: its job has ended,
+  and its cost is final.
 - `current.partition` is Slurm's partition text of the job's first row; for a
   job submitted with a partition list, `status --task` adds `current.ran_on`,
   the partitions in which it started (see
@@ -776,7 +777,8 @@ earlier wait), and loops:
       name;
    2. `failed`: with `--task` or `--name`, a listed name is `failed` now, at
       any read, the first one included; with `--all`, a name is `failed` now
-      and was `live` at an earlier read of this wait;
+      and was `live` at an earlier read of this wait. A name whose pending job
+      vanished counts too (see below);
    3. `settled`: no listed name is `live`;
    4. `max_pending`, only with `--max-pending`: the current job of a live name
       has shown no running task (`current.tasks.running` 0) at every read
@@ -811,6 +813,14 @@ before it would sleep less than 60 s, so consecutive reads are always at least
   gives `failed` at any read, so a job that failed before the wait started,
   or in the 60 s before its first read, ends the wait at that read: list only
   the names still waited for.
+- A job that is cancelled before it was eligible to run (held, or waiting on a
+  dependency) has no row in a windowed `sacct`, and `squeue` forgets it after
+  some minutes. When the current job of a live name was pending at one read and
+  the next read shows it neither as `current` nor in `history`, the name gives
+  `failed`, unless it is live. Its entry can read `done` (an earlier job, whose
+  outputs are not those of the cancelled one), `new` or `stale`, or be missing
+  with `--all`. This is not judged when `--interval` is not shorter than
+  `--since`.
 - With `--all` the names are those the read lists, so an old failed job never
   gives `failed`: only a job that the wait saw live does, and a job that fails
   before the first read does not (read each name's `state` in the reply). An
@@ -951,7 +961,7 @@ fields, `user`, `host`, `queried_at`, `next_check_after`, `names` and
 | Outcome | Ends the wait when | `wait.names` | Exit |
 |---|---|---|---|
 | `anomaly` | the read is exit 6 | the names whose current job has anomalies | 6 |
-| `failed` | a listed name is `failed` (with `--all`, one that the wait saw `live`) | those names | 0 |
+| `failed` | a listed name is `failed` (with `--all`, one that the wait saw `live`), or its pending job was cancelled and is no longer listed | those names | 0 |
 | `settled` | no listed name is `live` | `[]` | 0 |
 | `max_pending` | a live name's current job has had no running task for `--max-pending` | those names | 0 |
 | `changed` | with `--wake-on`, a listed name had a requested event since the previous read | the names in `wait.events` | 0 |

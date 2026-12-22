@@ -36,11 +36,14 @@
   tasks of the cut row were not counted as pending, and `shk cancel` listed the
   cut id in `jobs`. No command, option, reply key or exit code changed.
 
-- The current job of a name is its most recently submitted one, by the Submit
-  time of accounting, no longer the one with the highest job id: Slurm starts
-  its job ids again at MaxJobId. A job that accounting does not list yet
-  counts as the newest, and one that was cancelled while held as the earliest,
-  so it no longer hides the earlier job of its name.
+- The current job of a name is its most recently submitted one, by the
+  submission time in accounting or `squeue`, no longer the one with the highest
+  job id: Slurm starts its job ids again at MaxJobId. `history[].submitted` also
+  holds the time of a job that accounting does not list.
+
+- `shk wait` ends with `failed`, not `settled`, when a job that was pending at
+  one read is listed nowhere at the next: it was cancelled before it was
+  eligible to run, and the name can read `done` from an earlier job.
 
 - `shk status` and `shk wait` show a held or requeued element of a pending
   array, such as one in REQUEUE_HOLD, in its own state: `squeue` folded it
@@ -48,10 +51,10 @@
   counts it as PENDING, and its control record holds the state.
 
 - A task whose last attempt is `REQUEUED` in accounting and which `squeue` no
-  longer lists counts as failed, and a row for a whole array beside rows of its
-  tasks is no longer counted as a task. When nothing gives the count of such an
-  array, `count`, `tasks.count` and `tasks.missing` are null and the state is
-  not `done`.
+  longer lists counts as failed, with a final cost, and a row for a whole array
+  beside rows of its tasks is no longer counted as a task. When nothing gives
+  the count of such an array, `count`, `tasks.count` and `tasks.missing` are
+  null and the state is not `done`.
 
 - `shk status` reads every accounting row. It stopped at 50,000 rows;
   `truncated` stays in the reply and is always false.
