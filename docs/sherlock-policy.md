@@ -364,7 +364,8 @@ These are `shk` decisions, labeled as such in the rules, not site requirements:
   wherever it starts.
 - `#SBATCH` lines may not set the directives `shk` owns (account, exclude, GPUs,
   partition, array, dependency, begin, job name, hold, and comment when a
-  submission token sets it) or start a heterogeneous job.
+  submission token sets it), TRES per task, memory per CPU or GPU, or CPUs per
+  GPU, or start a heterogeneous job.
 - A live job name is never submitted twice; a finished one only with
   `--resubmit REASON`.
 - `shk cancel` is scoped to one job name and the current UID. Routine cancellation of exact verified own jobs in an authorized task may proceed; tell the user why, since `shk cancel` records no reason. Ask for unclear ownership/scope, unrelated work, broad cancellation, or material irreversible loss of important progress/results. Never cancel all of the user's jobs (`scancel -u $USER`), although the site does not forbid it.

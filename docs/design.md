@@ -105,12 +105,14 @@ authentication attempt, let alone a storm.
 
 Results map to `complete`, `failed` (a read exited nonzero), `unknown` (a
 mutation exited nonzero or timed out after dispatch: never retried),
-`auth_required` or `unavailable` (ssh exit 255 with or without authentication
-text, such as a dropped network) and `timeout` (a read); these exit 4 with the
-hint `run shk doctor`. The Sherlock login banner leaves the parsed output and
-goes to stderr once per process, since site rule 12 forbids filtering out
-instruction reminders. A timeout or
-interrupt kills the child's whole process group. The local executor runs the
+`unavailable` (ssh exit 255, whatever its text, or no ssh) and `timeout` (a
+read); these exit 4 with the hint `run shk doctor`, and a timeout's hint adds
+one retry after a minute and then a higher `command_timeout`. Only the check
+before the dial reports `auth_required`. The Sherlock login banner leaves the
+parsed output and goes to stderr once per process, since site rule 12 forbids
+filtering out instruction reminders. A timeout or interrupt ends the child's
+whole process group with SIGTERM, on which rsync keeps a partly received file,
+and with SIGKILL after at most 5 s. The local executor runs the
 same programs with `sh -c` and no preflight; the data executor on any Sherlock
 host refuses (exit 3), because transfers start outside Sherlock and the site
 forbids ssh to a DTN from Sherlock.
@@ -402,9 +404,13 @@ inside a job. Left out on purpose:
 shk.<project>.<slug(task)[:20]>.<sha256(canonical([project, campaign, task]))[:10]>
 ```
 
-At most 60 characters of `[a-z0-9.-]`. Retries reuse the name; the newest base
-job id under a name is the current job and older ones are history. The `.`
-separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
+At most 60 characters of `[a-z0-9.-]`. Retries reuse the name; the most recently
+submitted job under a name is the current job and older ones are history. The
+order is that of accounting's Submit time, since job ids start again once
+MaxJobId is reached. A job without an accounting row is too new to have one and
+counts as the newest, but a cancelled one counts as the earliest: a windowed
+`sacct` never lists a job that was cancelled while held. The `.` separator makes
+`shk.<project>.` an unambiguous prefix for `status --all`.
 
 ## Submit
 
@@ -445,10 +451,12 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    job), never a TOML key. The other checks: the `--mem`, `--time` and `--array`
    grammar, at least one CPU and task; a script of at most 1 MiB whose leading
    `#SBATCH` lines do not set a directive `shk` owns (`-A`/`--account`,
-   `-x`/`--exclude`, `-G`/`--gpus*`/`--gres`, `-p`/`--partition`,
-   `-a`/`--array`, `-d`/`--dependency`, `-b`/`--begin`, `-J`/`--job-name`,
-   `-H`/`--hold`, and `--comment` when a submission token sets Comment) or
-   start a heterogeneous job (`hetjob`, `packjob`); a borrowed partition needs
+   `-x`/`--exclude`, `-G`/`--gpus*`/`--gres`/`--tres-per-task`,
+   `-p`/`--partition`, `-a`/`--array`, `-d`/`--dependency`, `-b`/`--begin`,
+   `-J`/`--job-name`, `-H`/`--hold`, and `--comment` when a submission token
+   sets Comment), set one that sbatch refuses beside `shk`'s own
+   (`--mem-per-cpu`, `--mem-per-gpu`, `--cpus-per-gpu`) or start a
+   heterogeneous job (`hetjob`, `packjob`); a borrowed partition needs
    `--courtesy-ack`. The denylist follows sbatch's getopt parsing: abbreviated
    long options (`--part`) and short flags bundled after value-less ones
    (`-Hp`) count. `--constraint`, `--prefer` and `--signal` go to sbatch
@@ -459,8 +467,10 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    per value: `--after-ok` accepts `N` or `N_TASK` and `--after-corr` accepts
    whole job IDs. Each contributes one clause to the comma-separated AND
    expression. The frozen resources include `after_corr` when requested. Build the sbatch argv
-   (explicit name, partition, CPUs, memory, minutes, run directory, log paths,
-   `--export=ALL,SHK_NAME=<name>`, `singleton` for single jobs; a submission
+   (explicit name, partition, CPUs, task count, memory, minutes, run directory,
+   log paths, the GPU count, with `--nodes=1` when one task gets several GPUs
+   because Slurm could otherwise spread them over nodes that the task does not
+   run on, `--export=ALL,SHK_NAME=<name>`, `singleton` for single jobs; a submission
    token adds `,SHK_SUBMISSION_TOKEN=<token>` to the export and
    `--comment=<token>`, and `--hold` is accepted only with a token) and the
    frozen spec. A partition list reaches the argv as
@@ -481,9 +491,10 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    [CPU thread budgets](cpu-threads.md)). `--dry-run` stops here, with no
    network at all.
 
-2. **Read call** (`query.sh`, shared with `status`): one `squeue -t all` and one
-   `sacct --duplicates` over the last 30 days for the user and name, plus the
-   newest spec file; for a borrowed partition also its occupancy (never for a
+2. **Read call** (`query.sh`, shared with `status`): one
+   `squeue --array -t all` and one `sacct --duplicates` over the last 30 days
+   for the user and name, plus the newest spec file by file time; for a
+   borrowed partition also its occupancy (never for a
    partition list, which has no borrowed member). The read, the live and
    duplicate guards, `singleton`, the staging and the exit 5 handling are the
    same for a list as for one partition. Only
@@ -492,8 +503,11 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    program that calls a Slurm client first unsets `SBATCH_*`, `SQUEUE_*`,
    `SACCT_*` and `SLURM_*` (except `SLURM_CONF`); `doctor.sh` and
    `manifest.sh` call none. Each `squeue` and `sacct` call that prints job ids
-   then sets `SLURM_BITSTR_LEN=0`, so a pending `N_[...]` aggregate prints whole
-   ([source-confirmed](validation/observed-slurm.md#arrays)). A reply of any remote program is a sequence of
+   then sets `SLURM_BITSTR_LEN=0`, so the tasks of a pending `N_[...]` aggregate
+   are never cut ([source-confirmed](validation/observed-slurm.md#arrays)).
+   `--array` prints a row per pending task, so that a requeued or held one shows
+   its state; without it `squeue` folds it into the aggregate.
+   A reply of any remote program is a sequence of
    records separated by LF only: the `SHK_SPEC` payload, the one file content
    embedded inside a single record, has its LF bytes flattened to spaces on the
    remote side, and every local parser splits a reply on LF alone, never with
@@ -501,8 +515,8 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    GS, RS or a Unicode line separator) can start a record or forge a marker.
 
 3. **Local decision** (pure): `new` (no rows) submits; `live` (any task pending,
-   running, suspended or completing, including throttle-held array tasks that
-   `squeue` reports only as an aggregate) is refused even with `--resubmit`;
+   running, suspended or completing, including throttle-held array tasks) is
+   refused even with `--resubmit`;
    `done` and `failed` are refused unless `--resubmit REASON`; `stale` (spec files
    but no Slurm rows) is informational and treated as `new`. On a borrowed
    partition (`btrippe`, `possu`) the reply carries `occupancy`, the
@@ -526,7 +540,8 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    then exactly one terminal marker:
 
    - `SHK_LIVE` (token `live`) or `SHK_REFUSED <why>` (token `remote_refused`):
-     a guard stopped before `sbatch` ran, so nothing was dispatched; exit 3.
+     a guard stopped before `sbatch` ran, so nothing was dispatched; exit 3,
+     with the error text of the failed step in the message.
    - `SHK_SUBMITTED <jobid>` (exit 0, action `submitted`): the stdout of
      `sbatch` is, trailing newlines aside, one line holding a strict job id,
      `N` or `N;CLUSTER`, where N is a positive decimal integer without a
@@ -551,7 +566,8 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    remembered error string proves nothing. `shk submit --preflight`
    (`sbatch --test-only`) is the way to get a definitive Slurm verdict
    (exit 3) without creating a job. A transport failure after dispatch or a
-   missing or duplicate marker is exit 5 as well. In every exit 5 case the
+   missing or duplicate marker is exit 5 as well; `detail` holds the client's
+   error text when the reply was lost with one. In every exit 5 case the
    reply's `next` names the `shk status` command and the time before which not
    to run it (60 s later); settle the outcome with that status read before
    considering another submit. A name whose submission never landed then reads
@@ -559,7 +575,7 @@ separator makes `shk.<project>.` an unambiguous prefix for `status --all`.
    no earlier job in the 30-day window that submit reads. When it has one, status still reads
    that job's `done` or `failed` state and `current.job_id`, with `spec_files`
    one higher, and the name still needs `--resubmit`. The attempt landed only
-   if `current.job_id` is newer than the one seen before the submit. A
+   if `current.job_id` differs from the one seen before the submit. A
    deliberate rerun must follow the duplicate and resubmission guards above;
    the check-then-submit race described below prevents an exactly-once
    guarantee.
@@ -574,7 +590,8 @@ restarts, CPU and GPU seconds) and the history, plus `queried_at` and
 partition, or on a comma list whose members are all such; a `NODE_FAIL` or
 `REQUEUED` attempt and a restart whose earlier attempt is not visible are not
 anomalies, and show in `max_restart`, `tasks.by_state` and
-`tasks.incomplete_history`), `duplicate_live`,
+`tasks.incomplete_history`; a `REQUEUED` attempt that is the last of a job
+`squeue` no longer lists is a failed task), `duplicate_live`,
 `unknown_partition` (some row of the job has a partition text, split on `,`,
 with a member that is not listed; the verdict does not depend on the row
 order), `malformed_rows`; any of them
@@ -616,12 +633,13 @@ status reply, with a `wait` object added, is its one reply
 job without spending a turn on each check: the harness runs the wait in the
 background and reports its exit, and the agent acts once, on the outcome. It
 keeps no state beyond one run: in memory it holds the names it saw live, since
-when each live name has shown no running task, the previous read's state,
-current job id and task counts per name, with `--wake-on` each name's current
-job at the previous read, and the current delay; nothing is written. The loop
-ends by itself, at the first of an anomaly (exit 6), a failure of a name it
-saw live, no live name, the optional `--max-pending` bound, with `--wake-on` a
-requested event, and the required `--timeout` of at most 168 hours. Its reads
+when each live name's current job has shown no running task, the previous read's
+state, current job id and task counts per name, with `--wake-on` each name's
+current job at the previous read, and the current delay; nothing is written. The
+loop ends by itself, at the first of an anomaly (exit 6), a failed name (with
+`--all`, one it saw live), no live name, the optional `--max-pending` bound,
+with `--wake-on` a requested event, and the required `--timeout` of at most 168
+hours. Its reads
 are at least 60 s apart by construction, and its first read comes at least 60 s
 after the reply before it: it sleeps 60 s before that read, the delay starts
 at `--interval` (5 minutes by default, at least 1 minute) and doubles, up to
@@ -649,8 +667,9 @@ outcome, so that an event seen at a read that another outcome decided is not
 left to the next wait's baseline. The option adds no read and changes no
 delay.
 
-`cancel` resolves one name and cancels only its live jobs (`scancel` scoped by
-user and name), reporting the job ids and `next_check_after`. A guard that
+`cancel` resolves one name per call and cancels only its live jobs (`scancel`
+scoped by user and name), reporting the job ids and `next_check_after`; a name
+without a live job is exit 0 `nothing_live`. A guard that
 stops before `scancel` runs is exit 3; any nonzero `scancel` exit is outcome
 unknown, exit 5 with `scancel exit RC` and the stderr text in `detail`, and so
 is a lost reply, each with a `next` like submit's. `occupancy` reads the
@@ -754,9 +773,10 @@ also where a complete older copy was: rerun the push to exit 0 before any job
 reads REMOTE.
 
 `pull` reads `REMOTE/SHA256SUMS` (GNU `sha256sum` format) through the control
-host and needs it to list every regular file under REMOTE except `SHA256SUMS`
-and `.shk*` entries, so the job writes it over its own output subdirectory, not
-the run directory with its `.shk/` and logs. `manifest.sh` counts those files
+host and needs it to list every regular file under REMOTE except files named
+`SHA256SUMS`, at any depth, and `.shk*` entries, so the job writes it over its
+own output subdirectory, not the run directory with its `.shk/` and logs.
+`manifest.sh` counts those files
 with one `find` and keeps its exit status: an enumeration error (an unreadable
 subdirectory, for example) makes the program exit 1, which `pull` reports as
 exit 1 `remote_failed` with `find`'s message, and nothing is promoted. `pull`
@@ -767,16 +787,13 @@ rsyncs exactly the listed files into the private stage `.NAME.shk-stage`
 (created 0700) beside LOCAL, pruning anything the manifest does not list so a
 rerun resumes it, and uses receiver-local `--chmod=Du+rwx` to keep incoming
 directories writable when a readonly source spans multiple file-list batches.
-Before pruning it gives owner rwx back only to real stage directories that lack
-it (left by an interrupted pull of a readonly source); an ordinary pull issues
-no chmod, so filesystems that refuse chmod (CIFS) work, and a needed repair that
-fails is exit 1 `stage_unwritable`. Because the stage is promoted onto LOCAL, a
-stage that already exists and has a directory another user owns (planted in a
-shared parent) is refused with exit 3 `stage_untrusted`; a stage shk has just
-created is not checked, so on an id-mapped filesystem that shows another owner a
-refused resume works again once the stage is removed. File permissions are unchanged, a symlinked
-stage root is refused and a child symlink target is never followed or
-chmodded. It verifies the inventory and every hash, re-reads the manifest, then
+Because the stage is promoted onto LOCAL, a stage that already exists must be a
+real directory of the current user: a symlink, or a directory that another user
+planted in a shared parent, is refused with exit 3 `stage_untrusted`. A stage
+shk has just created is not checked, so on an id-mapped filesystem that shows
+another owner a refused resume works again once the stage is removed. File
+permissions are unchanged, and a child symlink is pruned without following it.
+It verifies the inventory and every hash, re-reads the manifest, then
 runs the validator named by `--validate`, if any: its argv from
 `[tool.sherlock-kit.validators]` plus the stage directory as the last argument,
 from the project root (the directory of the configuration file); exit 0 passes,
@@ -788,8 +805,9 @@ freely so group-owned project trees on Sherlock keep working. Then it renames th
 is `already_present`: the receipt beside LOCAL names this manifest, and LOCAL
 itself is not verified again. Any other existing LOCAL is kept unless
 `--replace`, which renames it to `.NAME.shk-old-<UTC>` (never deletes). `manifest DIR`
-writes `DIR/SHA256SUMS` inside jobs; the skill's `sha256sum` one-liner writes
-the same.
+writes `DIR/SHA256SUMS` inside jobs and names a deeper `SHA256SUMS`, which it
+does not list, in `skipped`; the skill's `sha256sum` one-liner writes
+the same manifest.
 
 The pull contract is payload-only:
 
@@ -823,8 +841,10 @@ The pull contract is payload-only:
   ([observed live](validation/observed-slurm.md#accounting)): a job held until
   it was cancelled leaves no row for a name query, so once the controller
   purges it the name reads as `new` or `stale`.
-  `sacct --jobs` still finds it. Sherlock also refuses `sacct` windows much
-  wider than 30 days (`Too wide of a date range in query` at 45 days) and keeps
+  `sacct --jobs` still finds it. When the name has another job, that one is the
+  current job as soon as the held one is cancelled. Sherlock also refuses
+  `sacct` windows much wider than 30 days (`Too wide of a date range in query`
+  at 45 days) and keeps
   no job Comment in accounting, so a submission token is visible as a Comment
   only while the job is in the controller; the frozen spec keeps it, and so does
   the control record's `SubmitLine` (the sbatch command line).
@@ -921,10 +941,11 @@ The pull contract is payload-only:
   `cost.final` false: a finished queue row alone cannot be told from one
   cancelled while pending.
 - What Slurm does with a partition list, and what `squeue` and `sacct` print
-  for one, is source-confirmed and
-  [not observed live](validation/observed-slurm.md#not-observed-live); whether
-  Sherlock accepts a list depends on site settings that the source does not
-  determine, and a `--preflight` of the list is the first check.
+  for one, is source-confirmed and observed live for
+  [one CPU job on `normal,owners`](validation/observed-slurm.md#a-job-submitted-to-a-partition-set);
+  the rest is [not observed live](validation/observed-slurm.md#not-observed-live).
+  Whether Sherlock accepts a list depends on site settings that the source does
+  not determine, and a `--preflight` of the list is the first check.
 - A job submitted with a partition list must be read with a kit version that
   knows lists: an older one reports `unknown_partition` (exit 6) while Slurm
   prints the list.

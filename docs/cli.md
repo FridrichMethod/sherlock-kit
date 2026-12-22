@@ -66,10 +66,12 @@ shk exec [--timeout DUR] [-- CMD [ARG ...]]
 - Errors print `{"ok": false, "error": TOKEN, "message": ..., "hint": ...}`.
 - A reply from a site other than Sherlock adds `"site": NAME` directly after
   `executor`; see [replies and hints off Sherlock](#replies-and-hints-off-sherlock).
-- Do not wrap `shk` in an outer timeout shorter than its own
-  (`command_timeout`, `transfer_timeout`): if `shk` itself is killed, a
-  mutation in flight is outcome unknown without an exit 5 reply, and a transfer
-  may still be running.
+- Do not wrap `shk` in an outer timeout shorter than its own: if `shk` itself
+  is killed, a mutation in flight is outcome unknown without an exit 5 reply,
+  and a transfer may still be running. `command_timeout` and
+  `transfer_timeout` bound one remote call, or one rsync or validator run, and
+  a command makes several: with the defaults a submit can take about 3 minutes
+  (4 on Marlowe), and a validated pull two `transfer_timeout`s plus hashing.
 
 ## Exit codes
 
@@ -83,7 +85,7 @@ the status of the command it runs, or with 124, 137, 255 or 2 as
 | 1 | local error: configuration, spec, verification, validator, malformed reply, failed remote read (`malformed_read`); this includes `site_mismatch` and a Marlowe `submit` without `account` (`config_required`) |
 | 2 | usage error |
 | 3 | refused, and nothing was submitted, cancelled, released, requeued or updated: live duplicate, finished task without `--resubmit`, missing `--courtesy-ack`, an `#SBATCH` directive `shk` owns, an incompatible partition list (`partitions_incompatible`), an `update` to a borrowed partition (`borrowed_not_allowed`), a remote guard that stopped before `sbatch`, `scancel` or `scontrol` ran, a `--preflight` request that Slurm rejects, push or pull on Sherlock; on Marlowe also a plain `submit` that Slurm's test rejects (the preflight reply, nothing staged) and push or pull on Marlowe (`transfer_on_marlowe`) |
-| 4 | SSH transport or master check unavailable: `auth_required` (ask the user to open the master); `unavailable` with a local permission denial (check the sandbox; request per-command approval in Codex); `unavailable` with a `~/.ssh/config` hint (fix the client config); other `unavailable` or `timeout`, hint `run shk doctor` (run it, retry once after a minute, then stop), on Marlowe `run shk --site marlowe doctor` |
+| 4 | SSH transport or master check unavailable: `auth_required` (ask the user to open the master); `unavailable` with a local permission denial (check the sandbox; request per-command approval in Codex); `unavailable` with a `~/.ssh/config` hint (fix the client config); other `unavailable`, or `timeout` (no complete reply to a read within `command_timeout`), hint `run shk doctor` (run it, retry once after a minute, then stop; raise `command_timeout` when reads still time out while doctor is healthy), on Marlowe `run shk --site marlowe doctor` |
 | 5 | outcome unknown after a dispatched mutation: `sbatch` ran without printing a strict job id (its exit code and stderr are in `detail`, and the staged script, spec and stderr are kept), `scancel` exited nonzero, `scontrol` exited nonzero in `release` or `requeue`, the re-read after `scontrol update` in `update` failed or does not show the requested value on every record (whatever `scontrol` returned), or the reply was lost. Run the `shk status` command in the reply's `next`, not before the time it names (at least 60 s) |
 | 6 | status ok, but the newest job of a requested name has an anomaly; `wait` ends there with outcome `anomaly` |
 
@@ -208,10 +210,9 @@ For a site other than Sherlock:
   the errors of `status --details` (a failed read, a selected name none of
   whose rows parse), which keep the read's `executor` and `site`.
 - The `shk` commands that hints name carry the selector, as in
-  `run shk --site marlowe doctor`,
-  `wait; check shk --site marlowe status at most once per 60 s` and
-  `wait at least 60 s, then run shk --site marlowe status; never resubmit blind`,
-  and messages name the site (`ACTION: Marlowe unreachable.`,
+  `run shk --site marlowe doctor` and
+  `wait; check shk --site marlowe status at most once per 60 s`, and messages
+  name the site (`ACTION: Marlowe unreachable.`,
   `REMOTE is not a directory on Marlowe`).
 - The exit 5 `next` is one replayable argv that carries the selector:
   `shk --project-dir DIR --site marlowe --executor KIND status SELECTOR (not before T)`.
@@ -257,23 +258,34 @@ refusal:
   `<run-dir>/.shk/`;
 - `next` names the `shk status` command and when to run it.
 
-A lost reply is exit 5 too. A name whose submission never landed then reads
-`stale` and submits like `new` when it has no earlier job in that 30-day
-window; when it has one, it keeps that job's `done` or `failed` state and
-`current.job_id` and still needs `--resubmit`. The attempt landed only if
-`current.job_id` is newer than the one seen before the submit.
+A lost reply is exit 5 too, with the client's error text in `detail` when there
+is any. A name whose submission never landed then reads `stale` and submits like
+`new` when it has no earlier job in that 30-day window; when it has one, it
+keeps that job's `done` or `failed` state and `current.job_id` and still needs
+`--resubmit`. The attempt landed only if `current.job_id` differs from the one
+seen before the submit.
 
 ### Arguments and defaults
 
-- Defaults: `--campaign default`, `--run-dir <remote_root>/runs/<name>`.
+- Defaults: `--campaign default`, `--run-dir <remote_root>/runs/<name>`,
+  `--tasks 1`. An empty `--run-dir` (an unset shell variable) is exit 1
+  `spec_invalid`, for `status` and `wait` too.
+- `--gpus N` above 1 with one task adds `--nodes=1`, so that all GPUs are on
+  the node where the script runs. For GPUs on several nodes give `--tasks`
+  above 1.
 - `--array N[%M]` takes 2 to 1000 tasks.
 - `--after-ok` is repeatable and takes several job ids (`--after-ok 111 222`),
   each a single `N` or `N_TASK`: `shk` writes the `--dependency` string itself,
-  so a `,` or `?` list is refused.
+  so a `,` or `?` list is refused. When one of these jobs fails, the job that
+  waits for it never runs, not even after the failed task is resubmitted, which
+  gives it a new job id: cancel the waiting job and submit it again with
+  `--after-ok NEWID` and `--resubmit REASON`.
 - `--after-corr` (alias `--aftercorr`) takes one or more whole predecessor
   job IDs and is repeatable. For arrays, each downstream index can start
   when the same index succeeds in every listed upstream array. Use matching
-  index sets. Slurm treats a non-array predecessor as `afterok`.
+  index sets. An index never starts when the same index of an upstream array
+  failed; the others still do. Slurm treats a non-array predecessor as
+  `afterok`.
   Both options may be used together. For example, `--array 8 --after-ok 10 --after-corr 20 30` requests `--dependency=afterok:10,aftercorr:20:30`.
   Slurm stores these dependencies at submission and does not transfer files.
   Observed live: the stored `aftercorr` dependency
@@ -460,13 +472,21 @@ which `release` checks. Tokens correlate attempts and contain no secrets.
 ### Script directives
 
 The script's leading `#SBATCH` lines may set anything except what `shk` owns
-(`-A`/`--account`, `-x`/`--exclude`, `-G`/`--gpus*`/`--gres`,
+(`-A`/`--account`, `-x`/`--exclude`, `-G`/`--gpus*`/`--gres`/`--tres-per-task`,
 `-p`/`--partition`, `-a`/`--array`, `-d`/`--dependency`, `-b`/`--begin`,
 `-J`/`--job-name`, `-H`/`--hold`, and `--comment` when `--submission-token`
-sets Comment) and a `hetjob` or `packjob` separator: heterogeneous jobs are
+sets Comment), the options that `sbatch` refuses beside the `--mem` and
+`--cpus-per-task` of `shk` (`--mem-per-cpu`, `--mem-per-gpu`,
+`--cpus-per-gpu`) and a `hetjob` or `packjob` separator: heterogeneous jobs are
 refused. Matching follows sbatch's own parsing, so abbreviated long options
 (`--part=gpu`) and short flags bundled after value-less ones (`-Hp gpu`) count
 too.
+
+`shk` always passes `--cpus-per-task`, `--mem`, `--time`, `--ntasks` (1 unless
+`--tasks N`), `--chdir`, `--output`, `--error`, `--export` and `--requeue` or
+`--no-requeue`, so the same options in the script are accepted but overridden.
+Give the task count with `--tasks`: `sbatch` also lowers a larger `--nodes` of
+the script to the task count (Slurm source).
 
 ### Submit on Marlowe
 
@@ -509,10 +529,11 @@ too.
 ## `status`
 
 `status` reads one `squeue` and one `sacct` for all selected names (`--details`
-adds one `scontrol show job` per queued base job id).
+and `--job-id` add one `scontrol show job` per queued base job id).
 
-- Give `--campaign` once for every `--task` or once per `--task`, and
-  `--run-dir` once per `--task` or not at all.
+- `--campaign` and `--run-dir` go with `--task` alone (exit 1 `spec_invalid`
+  otherwise): give `--campaign` once for every `--task` or once per `--task`,
+  and `--run-dir` once per `--task` or not at all.
 - `--since` defaults to 30 days (7 with `--all`) and accepts 1 to 31, because
   Sherlock's slurmdbd refuses wider `sacct` windows. The bound holds on every
   site; Marlowe accepts wider windows, and its hint says that shk reads at most
@@ -521,7 +542,8 @@ adds one `scontrol show job` per queued base job id).
   preempted and requeued attempt on `preempt` is no anomaly.
 - Repeatable `--job-id N` or `N_TASK` is mutually exclusive with task, name and
   all selectors; it includes legacy names and only current UID rows, and lists
-  one entry per selected base job.
+  one entry per selected base job. It always returns the `details` evidence,
+  with or without `--details`.
 - Without a spec file (always with `--all`, `--name` and `--job-id`) an array
   whose seen tasks are not exactly 0 to the largest index has null
   `array.count`, `tasks.count` and `tasks.missing`, and `done` or `failed`
@@ -530,7 +552,8 @@ adds one `scontrol show job` per queued base job id).
   non-preemptible partition, or on a comma list whose members are all such. A
   NODE_FAIL or REQUEUED attempt and a restart whose earlier attempt is not
   visible are not anomalies; they show in `max_restart`, `tasks.by_state` and
-  `tasks.incomplete_history`.
+  `tasks.incomplete_history`. A task counts as failed when a REQUEUED attempt
+  in accounting is its last and `squeue` no longer lists it: its job has ended.
 - `current.partition` is Slurm's partition text of the job's first row; for a
   job submitted with a partition list, `status --task` adds `current.ran_on`,
   the partitions in which it started (see
@@ -611,7 +634,11 @@ in comments and job names stays data. Their normalized fields are `job_id`,
 physical IDs as `{job_id, name, comment, uid, fields, raw}`, read with one
 `show job` per base job id: an array ID prints every element the controller
 still holds, records outside the selection are ignored, and each queued
-physical ID needs its own record. `fields` retains original Slurm names and
+physical ID needs its own record. While an array has elements that never
+started, `squeue` prints its requeued and held elements inside their `N_[...]`
+row, unless `--job-id` selects the array: `tasks.by_state` then counts them as
+PENDING, unlike plain `status`, and their own state is in their control records.
+`fields` retains original Slurm names and
 string values (times in UTC), including request TRES, Features, TimeLimit,
 Requeue and array identity. All records are restricted to the current UID.
 `returncodes` holds each tool's exit status.
@@ -649,7 +676,10 @@ otherwise (1-based or stepped legacy arrays, early tasks gone from the window)
 the seen tasks and the cost is not final. A cancelled array that never split is
 one squeue row without a task suffix, and names-mode `sacct` returned no rows
 on Sherlock for jobs held until cancelled, so such a names-mode summary can
-count one task; `--job-id` reads the accounting aggregate.
+count one task; `--job-id` reads the accounting aggregate. Beside rows of the
+array's own tasks, a row without a suffix is no task: when neither a spec file
+nor an `N_[...]` row gives the count, the three counts above are null and the
+state is not `done`.
 
 **History bound.** A complete query does not establish unlimited historical
 coverage: it is bounded by `history_window_days`, and array cardinality without
@@ -777,8 +807,8 @@ count, and a name can have several at one read:
   element that the agent cancelled can give it too. It is the event of an
   array element that fails while others run or pend, when the name stays
   `live`; for a single job, and for the last task of an array, the `failed`
-  outcome decides first. A requeued task, or one in REQUEUE_HOLD, is pending,
-  not failed.
+  outcome decides first. A requeued task that is queued again, or one in
+  REQUEUE_HOLD, is pending, not failed.
 - `requeue`: `current.max_restart` grew, or more tasks are in REQUEUE_HOLD in
   `current.tasks.by_state`.
   - The restart count comes from accounting, which keeps one row per attempt,
@@ -850,7 +880,7 @@ previous one, since its first read is its baseline.
 
 The reply is the last read's `status` reply, unchanged (`executor`, the site
 fields, `user`, `host`, `queried_at`, `next_check_after`, `names` and
-`truncated`), with `wait` added:
+`truncated`, which is always false), with `wait` added:
 
 ```text
 "wait": {"outcome": "settled" | "failed" | "anomaly" | "max_pending" | "changed" | "timeout",
@@ -878,7 +908,7 @@ fields, `user`, `host`, `queried_at`, `next_check_after`, `names` and
 | `anomaly` | the read is exit 6 | the names whose current job has anomalies | 6 |
 | `failed` | a listed name is `failed` (with `--all`, one that the wait saw `live`) | those names | 0 |
 | `settled` | no listed name is `live` | `[]` | 0 |
-| `max_pending` | a live name has had no running task for `--max-pending` | those names | 0 |
+| `max_pending` | a live name's current job has had no running task for `--max-pending` | those names | 0 |
 | `changed` | with `--wake-on`, a listed name had a requested event since the previous read | the names in `wait.events` | 0 |
 | `timeout` | less than 60 s remain before `timeout_at` | `[]` | 0 |
 
@@ -946,9 +976,15 @@ it runs on the workstation or in a login-node session.
 ## `cancel`
 
 `cancel --task` or `--name` cancels the live jobs of one name, running ones
-included; a nonzero `scancel` exit is exit 5 with `scancel exit RC` and Slurm's
-stderr text in `detail`, and a lost reply is exit 5 too; both are settled by the
-status read that `next` names. It always addresses the whole name.
+included. It always addresses the whole name and takes one `--task` or `--name`
+per call: a second one is exit 1 `spec_invalid` before any remote call.
+
+Exit 0 is `action: "cancelled"`, with the ids that `squeue` listed in `jobs`, or
+`action: "nothing_live"`, with an empty `jobs`, when no job of that name is
+live, also after a wrong `--task` or `--campaign`: nothing was cancelled then.
+A nonzero `scancel` exit is exit 5 with `scancel exit RC` and Slurm's stderr
+text in `detail`, and a lost reply is exit 5 too; both are settled by the status
+read that `next` names.
 
 ## `occupancy`
 
@@ -1174,7 +1210,11 @@ See [the allocation contract](allocation.md) for the JSON schema.
 ## `release` and `requeue`
 
 `release` checks one exact ID, current UID, expected name/token and user hold
-immediately before `scontrol release`.
+immediately before `scontrol release`. N releases an array only while Slurm
+holds it as one record. An array that has split (one submitted with
+`--after-corr`, or one with an element already released) is refused
+`ambiguous`: release each element as `N_TASK`, or cancel the array and resubmit
+it without `--hold`.
 
 `requeue --self` has no arbitrary ID option. It requires:
 
@@ -1461,7 +1501,10 @@ EOF
   there (on Sherlock `module`, `ml`, `sh_part`, `$SCRATCH` and
   `$GROUP_HOME`). A bare `--` without CMD is the script form too. When stdin
   is a terminal, the script form is a usage error (exit 2) before anything
-  runs, since a login bash would wait for input.
+  runs, since a login bash would wait for input. A command in the script that
+  itself reads stdin (`srun`, `ssh`) swallows the rest of the script, which
+  then ends early, often with exit 0: give that command `</dev/null`. The same
+  holds inside `check.sh` and `look.sh` above.
 - Argv form, `-- CMD [ARG ...]`: exactly that argv. It travels as one remote
   command that the remote shell splits back into the same words, as every
   `shk` call is sent, so nothing is expanded on the cluster: an argument
@@ -1581,10 +1624,12 @@ remotely.
 - Pushed files keep their local modification times (`rsync -t`, so a re-push
   skips unchanged files instead of rewriting them); inputs that are old
   locally can therefore be purge-eligible on scratch soon after a push.
-- REMOTE's parent must already exist. For a new remote root, push a staging
-  directory containing `inputs/` to the root itself, for example
-  `shk push staging/ /scratch/users/USER/demo` when `/scratch/users/USER`
-  exists.
+- REMOTE's parent must already exist. Create a missing one first, for example
+  `shk exec -- mkdir -p /scratch/users/USER/demo`.
+- Symlinks are sent as links, not as the files they point to. A link that
+  leaves LOCAL dangles on the cluster: replace it with the file first.
+- A re-push does not change the mode of a file that already exists there: use
+  `shk exec -- chmod +x FILE`.
 - Check for exit 0 before submitting a job that needs those inputs: a failed or
   timed-out push can leave a truncated file under its final name, also where a
   complete older copy was, so rerun it to exit 0 before any job reads REMOTE.
@@ -1608,7 +1653,8 @@ files that `REMOTE/SHA256SUMS` lists, and the directories they imply.
 verifies them, runs the optional validator and renames the stage onto LOCAL.
 With NAME the last component of LOCAL:
 
-- the stage is `.NAME.shk-stage` (a rerun resumes it);
+- the stage is `.NAME.shk-stage` (a rerun resumes it, the partly received file
+  of a timed-out or interrupted pull included);
 - `.NAME.shk-lock` serializes concurrent pulls;
 - the receipt is `.NAME.shk-receipt.json`;
 - `--replace` keeps the previous copy as `.NAME.shk-old-<UTC>`.
@@ -1647,6 +1693,9 @@ The job writes `out/SHA256SUMS` as its last step (`shk manifest out`, or the
 `sha256sum` one-liner in the skill), over its output directory, never the run
 directory itself; `shk pull` verifies every file against it before the copy
 appears under LOCAL. `manifest` runs inside jobs and never uses the network.
+A file named `SHA256SUMS` in a subdirectory is neither listed nor pulled:
+`manifest` names it in `skipped`, so give the manifest of a single unit another
+name.
 
 ## `doctor`
 
@@ -1654,6 +1703,8 @@ appears under LOCAL. `manifest` runs inside jobs and never uses the network.
 configuration and both SSH masters. `--remote` also runs one read-only program
 on Sherlock.
 
+- An rsync without `--protect-args`, which `push` and `pull` need, is a warning
+  and does not change the exit code. It is checked only with the ssh executor.
 - It checks the site of the command. A `site_mismatch` is a problem (exit 1)
   with `executor` null, `masters` `{}` and no remote run; with an invalid
   configuration it checks the defaults of the site that `--site` names.
