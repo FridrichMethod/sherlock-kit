@@ -320,8 +320,13 @@ class AllocationCLI(unittest.TestCase):
                 self.assertEqual(report["job"]["raw"], own)
         self.data["job"]["50"] = f"{own}\n{own}"
         self.assertRefused(self.run_cli(job="50"), "exactly one matching scheduler record")
-        self.data["job"]["50"] = f"{own}\n{sibling} JobState=PENDING"
-        self.assertRefused(self.run_cli(job="50"), "duplicate scheduler field JobState")
+        own = self.job_record(
+            "50", array="50", task="1", Comment="rerun of ArrayJobId=40 ArrayTaskId=7"
+        )
+        self.data["job"]["50"] = f"{own}\n{sibling}"
+        code, report = self.run_cli(job="50")
+        self.assertEqual(code, 0, report)
+        self.assertEqual((report["job"]["array_job_id"], report["job"]["array_task_id"]), ("50", "1"))
 
     def test_array_element_steps_use_the_logical_step_id(self):
         # Slurm prints an element's step as A_T.S; N.S of the meta id lists every element's step.
@@ -402,8 +407,17 @@ class AllocationCLI(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.data["job"]["44"] = self.job_record("44", **changes)
                 self.assertRefused(self.run_cli(), message)
-        self.data["job"]["44"] = self.job_record("44") + " JobId=44"
-        self.assertRefused(self.run_cli(), "duplicate scheduler field JobId")
+
+    def test_keys_repeated_in_free_text_keep_the_values_of_slurm(self):
+        self.data["job"]["44"] = self.job_record(
+            "44",
+            SubmitLine="sbatch -G 2 --wrap CUDA_VISIBLE_DEVICES=0 ./a & CUDA_VISIBLE_DEVICES=1 ./b",
+            Comment="rerun of JobId=41 JobState=FAILED",
+        )
+        code, report = self.run_cli()
+        self.assertEqual(code, 0, report)
+        self.assertEqual((report["job"]["job_id"], report["job"]["state"]), ("44", "RUNNING"))
+        self.assertEqual(report["job"]["raw"], self.data["job"]["44"])
 
     def test_pid_host_and_step_fail_closed(self):
         step = self.step_record("44.0")

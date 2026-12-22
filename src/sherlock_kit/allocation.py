@@ -80,18 +80,20 @@ def process_identity(pid: int) -> tuple[int, int]:
 
 
 def strict_fields(raw: str) -> dict[str, str]:
-    """Parse one scontrol record line, rejecting control characters and duplicate fields."""
+    """Parse one scontrol record line, rejecting control characters.
+
+    The first occurrence of a key counts: Slurm prints each key once, and later free text
+    (SubmitLine, Comment) may repeat it.
+    """
     if not raw or any(ord(char) < 32 or ord(char) == 127 for char in raw):
         raise invalid("malformed scheduler record")
     matches = list(details.FIELD.finditer(raw))
     if not matches or matches[0].start() != 0:
         raise invalid("malformed scheduler fields")
-    result = {}
+    result: dict[str, str] = {}
     for i, match in enumerate(matches):
-        if match[1] in result:
-            raise invalid(f"duplicate scheduler field {match[1]}")
         end = matches[i + 1].start() if i + 1 < len(matches) else len(raw)
-        result[match[1]] = raw[match.end() : end].strip()
+        result.setdefault(match[1], raw[match.end() : end].strip())
     return result
 
 
