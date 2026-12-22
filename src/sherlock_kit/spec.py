@@ -416,8 +416,7 @@ def sbatch_argv(
     ]
     if wanted.gpus:
         argv += ["-G", str(wanted.gpus)]
-    if wanted.gpus > 1 and wanted.tasks == 1:
-        argv.append("--nodes=1")
+    argv += ["--nodes=1"] if wanted.gpus > 1 and wanted.tasks == 1 else []
     if wanted.constraint:
         argv.append(f"--constraint={wanted.constraint}")
     if wanted.prefer:
