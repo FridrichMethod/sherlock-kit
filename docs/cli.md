@@ -279,18 +279,34 @@ seen before the submit.
   so a `,` or `?` list is refused. When one of these jobs fails, the job that
   waits for it never runs, not even after the failed task is resubmitted, which
   gives it a new job id: cancel the waiting job and submit it again with
-  `--after-ok NEWID` and `--resubmit REASON`.
+  `--after-ok NEWID` and `--resubmit REASON`. List only jobs that are active or
+  ended less than `MinJobAge` (300 s by default) ago: Slurm no longer knows an
+  older one and rejects the submission with `Job dependency problem` (exit 5, on
+  Marlowe exit 3), even when that job succeeded
+  ([sbatch](https://slurm.schedmd.com/sbatch.html#OPT_dependency)). Leave out one
+  that is `done`.
 - `--after-corr` (alias `--aftercorr`) takes one or more whole predecessor
   job IDs and is repeatable. For arrays, each downstream index can start
   when the same index succeeds in every listed upstream array. Use matching
-  index sets. An index never starts when the same index of an upstream array
+  index sets. An index does not start when the same index of an upstream array
   failed; the others still do. Slurm treats a non-array predecessor as
   `afterok`.
   Both options may be used together. For example, `--array 8 --after-ok 10 --after-corr 20 30` requests `--dependency=afterok:10,aftercorr:20:30`.
   Slurm stores these dependencies at submission and does not transfer files.
-  Observed live: the stored `aftercorr` dependency
+  Observed on Sherlock: the stored `aftercorr` dependency
   [between two held arrays](validation/observed-slurm.md#a-held-array-that-waits-for-another);
-  a start that satisfies one is not observed.
+  a start that satisfies one is not observed there.
+  Slurm enforces this only while its controller still holds the predecessor
+  (`MinJobAge` again). For a job it no longer knows, `sbatch` accepts the option
+  and drops the dependency: every element starts. In a waiting array of more
+  than 10 elements (`correspond_after_task_cnt`), the same happens to those
+  still without a record of their own when the predecessor is purged. An
+  element whose own predecessor is already purged while others still run waits
+  for the whole array and never starts if any element failed. So submit both
+  arrays together and let each element check its predecessor's output. When
+  every element must succeed, use `--after-ok` with the array id: Slurm rejects
+  an id it no longer knows. These limits were observed on Slurm 25.11.9 in a
+  local container, not on Sherlock.
 - `--constraint`, `--prefer` and `--signal` reach `sbatch` unchanged; one that
   is given but empty or whitespace-only (an unset shell variable, for example)
   is refused offline, exit 1 `spec_invalid`.
