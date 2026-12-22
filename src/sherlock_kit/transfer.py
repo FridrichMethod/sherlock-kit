@@ -505,10 +505,18 @@ def pull(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk pull REMOTE LOCAL`: fetch, verify, validate and promote what SHA256SUMS lists."""
     remote, settings = _remote(args.remote), ctx.settings
     if args.validate is not None and args.validate not in settings.validators:
+        if settings.path is None:
+            raise ShkError(
+                EXIT_LOCAL,
+                "validator_unknown",
+                f"no configuration found, so no validator {args.validate!r}",
+                hint="pass --project-dir DIR, where DIR holds the configuration",
+            )
         raise ShkError(
             EXIT_LOCAL,
             "validator_unknown",
-            f"no validator {args.validate!r} in [tool.sherlock-kit.validators]",
+            f"no validator {args.validate!r} in {settings.path}; "
+            f"configured: {', '.join(settings.validators) or 'none'}",
         )
     if args.validate is not None and settings.path and not _owned_by_me(settings.path):
         raise ShkError(
