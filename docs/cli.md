@@ -245,6 +245,15 @@ task, so every retry of a task reuses it. One read call (`squeue` and the last
 Then one mutation call stages the script under `<run-dir>/.shk/` and runs
 `sbatch`.
 
+A name can be `live` from accounting alone, for its current job or an older one
+in `history`: `status --task T --details` then shows no record of that job in
+`details.queue`, `cancel` answers `nothing_live`, and nothing runs. Accounting
+may only be behind, so read again later. If it stays so, the end of the job was
+never recorded (a [runaway job](https://slurm.schedmd.com/sacctmgr.html)), and
+only the site's staff can close the record; until then the name stays `live` and
+`--resubmit` is refused. Check the job's outputs, give the user the job id for
+the site's support, and run work that is still needed under another `--task`.
+
 ### Acceptance and outcome unknown
 
 The submission is accepted only when the stdout of `sbatch` is, trailing
@@ -1275,8 +1284,15 @@ job on a borrowed or unlisted partition is refused `partition`.
 
 For both commands, a refusal is exit 3 and keeps Slurm's message when a query
 failed; a nonzero `scontrol` mutation is exit 5 with `scontrol ACTION exit RC`
-and Slurm's message in `detail`, and a lost reply is exit 5 too. Slurm
-ownership checks still apply, and concurrent user changes can race the
+and Slurm's message in `detail`, and a lost reply is exit 5 too. The `next` read
+settles an exit 5 in `details.jobs[].fields`, not in `names`:
+`Reason=JobHeldUser` with `Priority=0` means that the job is still held and may
+be released again, and any other reason, or a job that has started, that the
+release landed. A requeue landed when the record is no longer the same running
+attempt (`Restarts` is one higher). The `state` `unknown` of an array element
+only marks the partial selection.
+
+Slurm ownership checks still apply, and concurrent user changes can race the
 identity read. Checkpoint durability and retry limits belong to the caller.
 
 ## `update`
@@ -1483,10 +1499,11 @@ partially. For these, cancel the job (`shk cancel`) and submit it again with
 On Sherlock a bounded deterministic workflow manager may run inside its
 allocated Slurm job and call `shk --executor local` to submit/poll authorized
 later compute stages at intervals of at least 60 seconds, with no workstation
-dependency; `shk --executor local wait` is such a poll. This does not
-authorize scheduling future agent or LLM sessions. Controllers own their
-bounded retries, checkpointing, scientific validation and accounting.
-Call the selected cluster executable by its resolved absolute path, as
+dependency; `shk --executor local wait` is such a poll. Name the stages with
+`--task`: `--all` includes the controller's own live job, so such a wait never
+settles. This does not authorize scheduling future agent or LLM sessions.
+Controllers own their bounded retries, checkpointing, scientific validation and
+accounting. Call the selected cluster executable by its resolved absolute path, as
 [inside jobs and controllers](install.md#inside-jobs-and-controllers) shows.
 
 Inside a Marlowe job, where every job and every attempt is billed, the
