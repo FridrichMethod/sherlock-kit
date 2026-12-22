@@ -60,9 +60,13 @@ kernel or dtype requirements, recording why.
 Use `shk submit --prefer` for a soft preference over the compatible, discovered
 L40, A and H families and future B or newer families. They form one preferred
 tier; OR order does not rank those families. The tier is purely a
-compute-capability ordering, so it applies across projects. `--prefer` is soft:
-Slurm tries it first, then the fallback `--constraint`. With the candidate
-inventory above, the preferred expression is:
+compute-capability ordering, so it applies across projects. `--prefer` is soft
+only in the queue: Slurm tries it first, then the fallback `--constraint`. At
+submission it is a requirement, which `--preflight` does not test: some node of
+the listed partitions must have a preferred feature and be able to hold the
+request ([GPU selection](cli.md#gpu-selection)). Check the models with
+`shk resources --partition P --summary --by sku`, then widen or drop
+`--prefer`. With the candidate inventory above, the preferred expression is:
 
 ```text
 GPU_SKU:A100_PCIE|GPU_SKU:A100_SXM4|GPU_SKU:A40|GPU_SKU:H100_SXM5|GPU_SKU:H200_SXM5|GPU_SKU:L40S

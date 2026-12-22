@@ -443,9 +443,10 @@ requirements can narrow these defaults. No GPU/partition TOML keys are added.
 `shk submit --prefer` forwards an optional Slurm soft constraint; the preference
 is selected explicitly by the caller, not silently injected. Its tier is purely
 a compute-capability ordering, so it applies across projects. `--prefer` is
-soft: Slurm tries it first, then the fallback `--constraint`. These preferences
-add no partition profile or courtesy term: the courtesy texts, the btrippe and
-possu budgets included, are the partition table's own.
+soft only in the queue ([GPU selection](cli.md#gpu-selection)): Slurm tries it
+first, then the fallback `--constraint`. These preferences add no partition
+profile or courtesy term: the courtesy texts, the btrippe and possu budgets
+included, are the partition table's own.
 
 The candidate feature set comes from `sh_node_feat` and aggregate `shk resources`
 evidence checked on 2026-11-14. It includes RTX_3090 (24 GB) and TITAN_V (12 GB),

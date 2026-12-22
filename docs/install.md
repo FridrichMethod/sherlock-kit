@@ -170,6 +170,7 @@ Host sherlock-plain
   ControlMaster auto
   ControlPersist yes
   ControlPath ~/.ssh/%C
+  ServerAliveInterval 60
 
 Host sherlock-dtn
   HostName dtn.sherlock.stanford.edu
@@ -177,6 +178,7 @@ Host sherlock-dtn
   ControlMaster auto
   ControlPersist yes
   ControlPath ~/.ssh/%C
+  ServerAliveInterval 60
 ```
 
 These two names are only the defaults of `control_host` and `data_host`; any
@@ -186,6 +188,11 @@ above. Open both masters yourself first (`ssh sherlock-plain`,
 `ssh -fN sherlock-dtn`), then run `shk doctor` from the project directory: it
 checks Python, ssh, rsync, the configuration and both masters without changing
 anything.
+
+`ServerAliveInterval 60` ends a master whose network path died (a sleeping
+laptop, a changed network) after about three minutes (`ServerAliveCountMax` is 3
+by default). Without it such a master keeps answering `ssh -O check` and every
+command times out until TCP gives up; `ssh -O exit HOST` closes it.
 
 `shk push` and `shk pull` need rsync 3.0 or newer (`--protect-args`) first on
 PATH. The rsync that ships with macOS lacks it: install another one, for example
@@ -213,6 +220,7 @@ Host marlowe-plain
   ControlMaster auto
   ControlPersist yes
   ControlPath ~/.ssh/%C
+  ServerAliveInterval 60
 ```
 
 Open it yourself (`ssh marlowe-plain`, with your password and Duo), then run
@@ -343,6 +351,11 @@ prove || { sleep 60; prove; }
   duplicate with exit 3 and `error` `live` (or `done` or `failed` once the
   stage ended): treat that refusal as already submitted, and any other exit 3
   as a failure.
+- The `submit` line is for a single job. Array elements must not submit the next
+  stage: every element runs the line, several can pass the duplicate check at
+  once, and `$SLURM_JOB_ID` names one element (in one of them the whole array).
+  Submit it once from outside the array with `--after-ok ARRAYJOBID`, the
+  `job_id` of the array's submit reply.
 - A configuration of another site at or above the run directory, such as the
   Sherlock table of a two-cluster repository whose checkout holds the run
   directories, makes `--site marlowe` exit 1 `site_mismatch`; `--project-dir`

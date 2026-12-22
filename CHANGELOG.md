@@ -89,9 +89,17 @@
   system Git of Enterprise Linux 7.
 
 - A read that times out says so (`no complete reply within the timeout`), and
-  its hint adds one retry after a minute and then a higher `command_timeout`;
-  it is still exit 4 `timeout`. A read whose ssh exits 255 after the master
-  check is always `unavailable`: `auth_required` comes only from that check.
+  its hint is `shk doctor --remote`, which tells a dead connection behind a
+  running master (close it with `ssh -O exit HOST` and open it again) from a
+  slow read (retry once after a minute, then raise `command_timeout`); it is
+  still exit 4 `timeout`. The example hosts set `ServerAliveInterval 60`, with
+  which a master ends by itself when its network path died. A read whose ssh
+  exits 255 after the master check is always `unavailable`: `auth_required`
+  comes only from that check.
+
+- The master check before every dial passes `-oProxyCommand=false`, as the dial
+  does: when a master accepted the check but did not answer it, the client went
+  on to a connection of its own.
 
 - A `shk pull` that times out or is interrupted keeps the partly received file,
   and the rerun continues it. The transfer ends with SIGTERM first and SIGKILL
@@ -149,6 +157,17 @@
   an unanswered allocation proof is worth one retry; a submit makes several
   remote calls; and the task count comes from `--tasks`. Rerun the user install,
   or `shk install-skill` in a project, to replace the installed skills.
+
+- The skills and guides correct two statements. `--prefer` is soft only in the
+  queue: at submission Slurm rejects a job when no node with a preferred feature
+  can hold it, and `--preflight` does not show that. After an exit 5 a submit
+  landed only if the name shows a job id that it did not have before; comparing
+  `current.job_id` with the one seen before is not enough. They also say that
+  `--resubmit` of an array runs every element again, that array elements must not
+  submit the next stage, that a wait over `--all` inside a job waits for that job
+  too, which id a node look prints for an array element, what a name that is
+  `live` from accounting alone means, and what settles an exit 5 of `release` and
+  `requeue`.
 
 - The Sherlock workstation rules, the Sherlock skill and the guides no longer
   say that pushed files with old modification times may already be

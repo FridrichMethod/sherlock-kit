@@ -1388,6 +1388,23 @@ what [job updates in place](#job-updates-in-place) records:
 - A job with a Prefer is tried first with the Prefer alone, not with Prefer
   and Features together, and then with Features
   ([`src/slurmctld/job_scheduler.c`, lines 1105-1117 and 1120-1138](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_scheduler.c#L1105)).
+- At submission the Prefer is a requirement: a real `sbatch` selects nodes with
+  the Prefer alone and rejects a job that no node could ever hold with it
+  ([`src/slurmctld/job_mgr.c`, lines 4336-4357 and 4439-4452](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L4336)).
+  `sbatch --test-only` returns before that
+  ([lines 4298-4306](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/job_mgr.c#L4298))
+  and tests the Features
+  ([`src/slurmctld/node_scheduler.c`, lines 3418-3429](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/slurmctld/node_scheduler.c#L3418)).
+  `SchedulerParameters=ignore_prefer_validation` turns the check off
+  ([`doc/man/man5/slurm.conf.5`, lines 4594-4599](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/doc/man/man5/slurm.conf.5#L4594));
+  Sherlock's setting is not known. Observed in a local container with Slurm
+  25.11.9, not on Sherlock, with `-C 'SKU_A|SKU_B' --prefer SKU_A` on a
+  partition whose only node has SKU_B: `--test-only` gave a start estimate, and
+  the real submit failed with `Requested node configuration is not available`.
+  With a second partition listed that has a usable SKU_A node it was accepted
+  and ran on the SKU_B node. A held job was accepted, and after its release it
+  stayed pending with `BadConstraints` and priority 0, as did a pending job
+  given these Features and Prefer with `scontrol update`.
 - `scontrol show job` prints the stored Features of a PENDING record, with `,`
   already `&`, and `Prefer=` only when one is set
   ([`src/scontrol/info_job.c`, lines 711 and 722-724](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/scontrol/info_job.c#L711));

@@ -84,7 +84,7 @@ shk submit --task train-a --script job.sh --partition normal --cpus 4 --mem 16G 
 
 - Always `--dry-run` first: it is offline and prints the job name, the sbatch argv and the frozen spec.
 - The name is `shk.<project>.<task slug>.<hash>` from project, `--campaign` (default `default`) and `--task`, not from the partition. A second submit is refused (exit 3) while a job of that name is pending or running, even with `--resubmit`. A done or failed task is refused unless `--resubmit "<reason>"` names why it runs again; find the cause of a failure first. Deduplication reads only `squeue` and the last 30 days of `sacct`: older work submits again as new, without `--resubmit`, so check before rerunning it.
-- Once `sbatch` has run, the reply is `submitted` (exit 0) or exit 5 `action: unknown`, never a refusal: `detail` holds `sbatch exit RC` and Slurm's text, and the staged files stay in `<run-dir>/.shk/`. A Slurm error message after dispatch does not prove that no job exists: run the `next` status command after 60 s. The attempt landed only if `current.job_id` differs from the one seen before the submit; a name whose submission never landed reads `stale` (it submits like `new`) or keeps the state of an earlier job and still needs `--resubmit`. For a definitive Slurm verdict without a job, use `--preflight`.
+- Once `sbatch` has run, the reply is `submitted` (exit 0) or exit 5 `action: unknown`, never a refusal: `detail` holds `sbatch exit RC` and Slurm's text, and the staged files stay in `<run-dir>/.shk/`. A Slurm error message after dispatch does not prove that no job exists: run the `next` status command after 60 s. The attempt landed only if `current` or `history` shows a job id that the name did not have before the submit; a name whose submission never landed reads `stale` (it submits like `new`) or keeps the state of an earlier job and still needs `--resubmit`. For a definitive Slurm verdict without a job, use `--preflight` (it does not test `--prefer`).
 - Partition, CPUs, memory and walltime are explicit. GPUs only with `--gpus N` on a partition that allows them; `--constraint` instead of excluding nodes. `--constraint`, `--prefer` and `--signal` go to sbatch unchanged; an empty one (an unset shell variable) is exit 1. Requeue only with `owners`, alone or in a set; the script of every job that can start on `owners` must checkpoint periodically. `dev` takes no batch jobs (exit 3): see Short work.
 - `--partition` takes one partition, or compatible partitions as one comma-separated value: `--partition gpu,bioe,stat` lets Slurm start the job in whichever member can start it first. A repeated `--partition` flag is not a list: the last one wins. A set is compatible when every member is listed and takes batch jobs, none is borrowed, and, with `--gpus` above 0, every member allows GPUs. So `owners`, `gpu`, `bioe`, `stat` and `hns` combine, `normal`, `bigmem` and `service` combine too, and `btrippe` and `possu` stay alone. A set states that the job may run on any member, so it follows every member's rules and courtesy text wherever it starts. A set with `owners` is preemptible and requeues by default, so its script needs the same-command resume that `owners` needs even when the attempt starts on another member; a job that names `bioe`, `stat` or `hns`, alone or in a set, falls under their courtesy text. The rules' "Requeue only where `requeue=yes`" is read per submitted value: a set with a `requeue=yes` member is submitted requeueable and stays so on every member, `shk requeue --self` included. Only `submit` and `update` take a list (`resources` and `occupancy` take one name per flag); the spec keeps its members in `resources.partitions`. Try a list with `--preflight` first; that does not prove that a real submission is accepted or that every member is usable.
 - `--preflight` (not with `--dry-run`) asks `sbatch --test-only`: no job, no provenance. A rejection is exit 3; a controller transport failure is exit 1 `malformed_read`: retry once after 60 s. The reply's `estimate` has `status` `parsed` (then `start`, `nodes` and `partition` are set), `absent` or `unparsed` (nothing is guessed); `start` is in the local time of the `sbatch` process (`start_zone` `sbatch-local`), `observed_at` in UTC. The estimate is advisory, not a reservation or a promise. For a partition list Slurm names the first partition, in its own priority order, that can run the job and estimates its start there: that is not the earliest start over the set. To compare partitions, run one preflight per partition, for a bounded set.
@@ -108,9 +108,16 @@ Pass the compatible subset as `--constraint 'GPU_SKU:...|GPU_SKU:...'`, with exp
 Use `shk submit --prefer` for a soft preference over the compatible, discovered
 L40, A and H families and future B or newer families. They form one preferred
 tier; OR order does not rank those families. The tier is purely a
-compute-capability ordering, so it applies across projects. `--prefer` is soft:
-Slurm tries it first, then the fallback `--constraint`. With the candidate
-inventory above, the preferred expression is:
+compute-capability ordering, so it applies across projects. `--prefer` is soft
+only in the queue: Slurm tries it first, then the fallback `--constraint`. At
+submission it is a requirement: when no node of the listed partitions has a
+preferred feature and can hold the request, `sbatch` rejects the job
+(`Requested node configuration is not available`, exit 5), even after a passed
+`--preflight`, which tests only `--constraint`. A held job is accepted and, once
+released, pends with `BadConstraints`, as does a pending job changed with
+`shk update`. Check the models with
+`shk resources --partition P --summary --by sku`, then widen or drop
+`--prefer`. With the candidate inventory above, the preferred expression is:
 
 ```text
 GPU_SKU:A100_PCIE|GPU_SKU:A100_SXM4|GPU_SKU:A40|GPU_SKU:H100_SXM5|GPU_SKU:H200_SXM5|GPU_SKU:L40S
@@ -153,7 +160,7 @@ These are project-controller responsibilities; Kit keeps no campaign ledger and 
 
 ## Arrays
 
-For many independent tasks submit one array: `--array N[%M]` runs N tasks (2 to 1000), optionally at most M at a time (`shk update --throttle M` changes M later, in any state); each task reads `$SLURM_ARRAY_TASK_ID` (0 to N-1) and logs to `slurm-%A_%a.*`. Size tasks to at least 10 minutes of real work, ideally 30; never pad with `sleep`.
+For many independent tasks submit one array: `--array N[%M]` runs N tasks (2 to 1000), optionally at most M at a time (`shk update --throttle M` changes M later, in any state); each task reads `$SLURM_ARRAY_TASK_ID` (0 to N-1) and logs to `slurm-%A_%a.*`. Size tasks to at least 10 minutes of real work, ideally 30; never pad with `sleep`. `--resubmit` submits all N elements again in the same run directory, and one index cannot be submitted alone: let the script exit 0 at once when that element's own verified output is complete, so that the rerun computes only what is missing.
 
 ## Status
 
@@ -218,7 +225,7 @@ shk exec -- ssh -oBatchMode=yes -oConnectTimeout=20 NODE bash -s < look.sh
 ```
 
 - One bounded call per look, with every check in the one script and a tool-call timeout: `nvidia-smi`, `ps -u "$(id -u)" -o pid,etime,pcpu,rss,args`, a stack dump of your own process, `ls` or `tail` in the node-local job directory. Never `watch`, a loop, a session left open, `tmux` or `screen` (site rules 1 and 10). Look again only when something needs it, never on a schedule.
-- Begin `look.sh` with `echo "job $SLURM_JOB_ID"` and compare the id with the job you meant: on a node that runs several of your jobs the session joins one of them (by Slurm's default the newest). When the id differs, the look saw that job's GPUs and limits, not those of the job you meant.
+- Begin `look.sh` with `echo "job $SLURM_JOB_ID"` and compare the id with the job you meant (for an array element, with the `job_id_raw` of its record): on a node that runs several of your jobs the session joins one of them (by Slurm's default the newest). When the id differs, the look saw that job's GPUs and limits, not those of the job you meant.
 - Light work only: the session runs inside the job's allocation and counts toward its limits, so a memory-heavy command there can end the job; work belongs in the job script. Inspect only your own processes and never kill one there (site rule 6): end a job with `shk cancel`.
 - The session is a non-login shell without a tty. `SLURM_JOB_ID` is its only `SLURM_` variable; `module`, `ml`, `$SCRATCH`, `$GROUP_HOME`, `$L_SCRATCH_JOB` and `TMPDIR` are unset. `bash -l` there adds `module` and `$SCRATCH`, not `$L_SCRATCH_JOB`: have the job script print `$L_SCRATCH_JOB` and address that directory by its path.
 - The session ends with the job, and the call then returns 255 with `Connection to NODE closed by remote host.`: after a 255 during a look, read `shk status` once, at the usual cadence, before anything else.

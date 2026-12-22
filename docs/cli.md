@@ -90,7 +90,7 @@ the status of the command it runs, or with 124, 137, 255 or 2 as
 | 1 | local error: configuration, spec, verification, validator, malformed reply, failed remote read (`malformed_read`); this includes `site_mismatch` and a Marlowe `submit` without `account` (`config_required`) |
 | 2 | usage error |
 | 3 | refused, and nothing was submitted, cancelled, released, requeued or updated: live duplicate, finished task without `--resubmit`, missing `--courtesy-ack`, an `#SBATCH` directive `shk` owns, an incompatible partition list (`partitions_incompatible`), an `update` to a borrowed partition (`borrowed_not_allowed`), a remote guard that stopped before `sbatch`, `scancel` or `scontrol` ran, a `--preflight` request that Slurm rejects, push or pull on Sherlock; on Marlowe also a plain `submit` that Slurm's test rejects (the preflight reply, nothing staged) and push or pull on Marlowe (`transfer_on_marlowe`) |
-| 4 | SSH transport or master check unavailable: `auth_required` (ask the user to open the master); `unavailable` with a local permission denial (check the sandbox; request per-command approval in Codex); `unavailable` with a `~/.ssh/config` hint (fix the client config); other `unavailable`, or `timeout` (no complete reply to a read within `command_timeout`), hint `run shk doctor` (run it, retry once after a minute, then stop; raise `command_timeout` when reads still time out while doctor is healthy), on Marlowe `run shk --site marlowe doctor` |
+| 4 | SSH transport or master check unavailable: `auth_required` (ask the user to open the master); `unavailable` with a local permission denial (check the sandbox; request per-command approval in Codex); `unavailable` with a `~/.ssh/config` hint (fix the client config); other `unavailable`, hint `run shk doctor` (run it, retry once after a minute, then stop); `timeout` (no complete reply to a read within `command_timeout`), hint `run shk doctor --remote` (if it times out too, the connection behind the master is dead, which plain `doctor` cannot see: ask the user to close it with `ssh -O exit HOST` and to open it again; if it answers, retry once after a minute, then raise `command_timeout`); on Marlowe both hints name `shk --site marlowe doctor` |
 | 5 | outcome unknown after a dispatched mutation: `sbatch` ran without printing a strict job id (its exit code and stderr are in `detail`, and the staged script, spec and stderr are kept), `scancel` exited nonzero, `scontrol` exited nonzero in `release` or `requeue`, the re-read after `scontrol update` in `update` failed or does not show the requested value on every record (whatever `scontrol` returned), or the reply was lost. Run the `shk status` command in the reply's `next`, not before the time it names (at least 60 s) |
 | 6 | status ok, but the newest job of a requested name has an anomaly; `wait` ends there with outcome `anomaly` |
 
@@ -245,6 +245,15 @@ task, so every retry of a task reuses it. One read call (`squeue` and the last
 Then one mutation call stages the script under `<run-dir>/.shk/` and runs
 `sbatch`.
 
+A name can be `live` from accounting alone, for its current job or an older one
+in `history`: `status --task T --details` then shows no record of that job in
+`details.queue`, `cancel` answers `nothing_live`, and nothing runs. Accounting
+may only be behind, so read again later. If it stays so, the end of the job was
+never recorded (a [runaway job](https://slurm.schedmd.com/sacctmgr.html)), and
+only the site's staff can close the record; until then the name stays `live` and
+`--resubmit` is refused. Check the job's outputs, give the user the job id for
+the site's support, and run work that is still needed under another `--task`.
+
 ### Acceptance and outcome unknown
 
 The submission is accepted only when the stdout of `sbatch` is, trailing
@@ -266,8 +275,8 @@ A lost reply is exit 5 too, with the client's error text in `detail` when there
 is any. A name whose submission never landed then reads `stale` and submits like
 `new` when it has no earlier job in that 30-day window; when it has one, it
 keeps that job's `done` or `failed` state and `current.job_id` and still needs
-`--resubmit`. The attempt landed only if `current.job_id` differs from the one
-seen before the submit.
+`--resubmit`. The attempt landed only if `current` or `history` shows a job id
+that the name did not have before the submit.
 
 ### Arguments and defaults
 
@@ -277,7 +286,10 @@ seen before the submit.
 - `--gpus N` above 1 with one task adds `--nodes=1`, so that all GPUs are on
   the node where the script runs. For GPUs on several nodes give `--tasks`
   above 1.
-- `--array N[%M]` takes 2 to 1000 tasks.
+- `--array N[%M]` takes 2 to 1000 tasks. `--resubmit` submits all of them again
+  in the same run directory, and one index cannot be submitted alone: let the
+  script exit 0 at once when that element's own verified output is complete, so
+  that the rerun computes only what is missing.
 - `--after-ok` is repeatable and takes several job ids (`--after-ok 111 222`),
   each a single `N` or `N_TASK`: `shk` writes the `--dependency` string itself,
   so a `,` or `?` list is refused. When one of these jobs fails, the job that
@@ -327,10 +339,21 @@ seen before the submit.
 For GPU selection, use a broad compatible `--constraint` and a `--prefer` subset
 for L40/A/H and discovered compatible future B/newer GPUs. The optional
 `--prefer` tier is purely a compute-capability ordering, so it applies across
-projects. `--prefer` is soft: Slurm tries it first, then the fallback
-`--constraint`, and it tries the preference independently of the fallback, so
-repeat all hard requirements in both. These are explicit arguments, not TOML
-defaults; see [GPU scheduling and bundles](campaign-throughput.md).
+projects. `--prefer` is soft only in the queue: Slurm tries it first, then the
+fallback `--constraint`, and it tries the preference independently of the
+fallback, so repeat all hard requirements in both. These are explicit arguments,
+not TOML defaults; see [GPU scheduling and bundles](campaign-throughput.md).
+
+At submission Slurm tests only the preference: when no node of the listed
+partitions has a preferred feature and can hold the whole request, `sbatch`
+rejects the job (`Requested node configuration is not available`, exit 5), even
+if nodes match `--constraint` and `--preflight`, which tests only
+`--constraint`, passed. A held job is accepted and, once released, stays pending
+with `BadConstraints`, as does a pending job changed with `shk update`. Check
+the models with `shk resources --partition P --summary --by sku`, then widen or
+drop `--prefer`. This rests on
+[the Slurm source and a local container](validation/observed-slurm.md#job-updates),
+not on Sherlock, where the setting that turns the test off is not known.
 
 ### CPU thread budget
 
@@ -434,7 +457,8 @@ staged spec file has sorted keys.
 script/resources to `sbatch --test-only` as a read: no job, run directory or
 provenance is created. Its `preflight` object retains returncode, stdout and
 stderr; rejection is exit 3, read failure is never unknown. It is the way to
-get a definitive Slurm verdict on a request without creating a job.
+get a definitive Slurm verdict on a request without creating a job, except on
+`--prefer`, which it does not test ([GPU selection](#gpu-selection)).
 
 ### Preflight start estimate
 
@@ -1261,8 +1285,15 @@ job on a borrowed or unlisted partition is refused `partition`.
 
 For both commands, a refusal is exit 3 and keeps Slurm's message when a query
 failed; a nonzero `scontrol` mutation is exit 5 with `scontrol ACTION exit RC`
-and Slurm's message in `detail`, and a lost reply is exit 5 too. Slurm
-ownership checks still apply, and concurrent user changes can race the
+and Slurm's message in `detail`, and a lost reply is exit 5 too. The `next` read
+settles an exit 5 in `details.jobs[].fields`, not in `names`:
+`Reason=JobHeldUser` with `Priority=0` means that the job is still held and may
+be released again, and any other reason, or a job that has started, that the
+release landed. A requeue landed when `Restarts` is higher than before the
+request; a job that has ended with the same `Restarts` was not requeued. The
+`state` `unknown` of an array element only marks the partial selection.
+
+Slurm ownership checks still apply, and concurrent user changes can race the
 identity read. Checkpoint durability and retry limits belong to the caller.
 
 ## `update`
@@ -1469,10 +1500,11 @@ partially. For these, cancel the job (`shk cancel`) and submit it again with
 On Sherlock a bounded deterministic workflow manager may run inside its
 allocated Slurm job and call `shk --executor local` to submit/poll authorized
 later compute stages at intervals of at least 60 seconds, with no workstation
-dependency; `shk --executor local wait` is such a poll. This does not
-authorize scheduling future agent or LLM sessions. Controllers own their
-bounded retries, checkpointing, scientific validation and accounting.
-Call the selected cluster executable by its resolved absolute path, as
+dependency; `shk --executor local wait` is such a poll. Name the stages with
+`--task`: `--all` includes the controller's own live job, so such a wait never
+settles. This does not authorize scheduling future agent or LLM sessions.
+Controllers own their bounded retries, checkpointing, scientific validation and
+accounting. Call the selected cluster executable by its resolved absolute path, as
 [inside jobs and controllers](install.md#inside-jobs-and-controllers) shows.
 
 Inside a Marlowe job, where every job and every attempt is billed, the
