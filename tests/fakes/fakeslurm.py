@@ -389,7 +389,8 @@ def sbatch(state, options, script):
 
 def test_only(state, options):
     """sbatch --test-only: Slurm's verdict on the request; no job, no state change."""
-    sys.stdin.read()  # the script, which sbatch reads from stdin when no path is given
+    if not sys.stdin.read():  # the script, which sbatch reads from stdin when no path is given
+        return "", "sbatch: error: Batch script is empty!\n", 1
     if os.environ.get("FAKE_SBATCH_TEST_RC"):
         message = os.environ.get("FAKE_SBATCH_TEST_ERR", TEST_REFUSAL)
         return "", message, int(os.environ["FAKE_SBATCH_TEST_RC"])

@@ -431,9 +431,12 @@ class UpdateCases:
                 })
                 code, report = self.update("--throttle", given, job="50")
                 self.assertEqual((code, report["action"]), (0, outcome), report)
-        self.fresh()
-        self.scontrol({show("50"): {"out": lines(record("50", **btrippe, throttle="2"))}})
-        self.refused("borrowed", "--throttle", "4", job="50")
+        for partition in ("btrippe", "gpu,btrippe"):  # alone, or a member of a set
+            with self.subTest(partition=partition):
+                self.fresh()
+                found = record("50", **{**btrippe, "Partition": partition}, throttle="2")
+                self.scontrol({show("50"): {"out": lines(found)}})
+                self.refused("borrowed", "--throttle", "4", job="50")
 
     def test_a_request_already_shown_is_unchanged_without_dispatch(self):
         array = {"array": "50", "task": "0-9%2", "throttle": "2"}
@@ -513,6 +516,7 @@ class UpdateCases:
             ("name", {"out": lines(record(JobName=NAME + "x"))}, ("--time", "1h")),
             ("uid", {"out": lines(record(UserId=f"demo({uid + 1})"))}, ("--time", "1h")),
             ("token", {"out": lines(record())}, ("--time", "1h", "--expect-token", "tok-2")),
+            ("token", {"out": lines(record())}, ("--time", "1h", "--expect-token", "tok")),
             (
                 "token",
                 {"out": lines(record(Comment=None))},
