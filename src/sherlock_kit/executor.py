@@ -153,7 +153,7 @@ def _execute(
 def master_status(host: str, ssh: str = "ssh", timeout: float = 10) -> tuple[str, str]:
     """(state, detail) from the local control socket, never a dial; logging in cures only "none".
 
-    -oProxyCommand=false is what keeps it from dialling: `ssh -O check` goes on to a fresh
+    -oProxyCommand=false is what keeps it from dialing: `ssh -O check` goes on to a fresh
     connection when a master accepts the check but does not answer it.
     The state is running, none, not_configured (no usable ControlPath), ssh_missing,
     inaccessible (local permission denial), timeout or unavailable (another check failure).
