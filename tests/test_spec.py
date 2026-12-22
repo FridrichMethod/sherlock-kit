@@ -108,6 +108,7 @@ class GrammarTests(Case):
             {"after_ok": ["11?12"]},
             {"after_ok": ["afterany:11"]},
             {"after_ok": ["11", "12_"]},
+            {"run_dir": ""},
             {"run_dir": "relative/run"},
             {"run_dir": "/scratch/../etc"},
             {"run_dir": "/scratch/%j"},

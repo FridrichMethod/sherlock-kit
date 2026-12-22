@@ -187,7 +187,7 @@ def array(text: str) -> Array:
 
 def run_directory(value: str | None, config: ProjectConfig, name: str) -> str:
     """--run-dir, else <remote_root>/runs/<name>: absolute, [A-Za-z0-9_./-] only, no '..'."""
-    run = (value or f"{config.remote_root}/runs/{name}").rstrip("/")
+    run = (f"{config.remote_root}/runs/{name}" if value is None else value).rstrip("/")
     if not RUN_DIR.fullmatch(run) or ".." in run.split("/"):
         raise _invalid(f"--run-dir {run!r} must be absolute, [A-Za-z0-9_./-] only, without '..'")
     return run
