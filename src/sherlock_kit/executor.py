@@ -47,7 +47,7 @@ from typing import TypeAlias
 
 from sherlock_kit import sites
 from sherlock_kit.config import DEFAULTS, ProjectConfig
-from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNKNOWN, EXIT_UNREACHABLE, ShkError
+from sherlock_kit.errors import EXIT_LOCAL, EXIT_REFUSED, EXIT_UNREACHABLE, ShkError
 
 BANNER = "Automated tools: read and follow /etc/agents/AGENTS.md"
 _reminded: set[str] = set()  # banner lines this process already wrote to stderr
@@ -354,17 +354,13 @@ def run_program(
 
 
 def check(result: Result, action: str) -> Result:
-    """The result when complete; else ShkError 5 (unknown), 1 (failed) or 4 (unreachable, timeout)."""
+    """The result when complete; else ShkError 1 (failed) or 4 (unreachable, timeout).
+
+    The caller of a mutation settles its unknown result before this.
+    """
     if result.status == "complete":
         return result
     tail, shk = result.stderr.strip()[-2000:], sites.command(result.site)
-    if result.status == "unknown":
-        raise ShkError(
-            EXIT_UNKNOWN,
-            "unknown_outcome",
-            f"{action}: dispatched, outcome unknown. {tail}".strip(),
-            hint=f"wait at least 60 s, then run {shk} status; never resubmit blind",
-        )
     if result.status == "failed":
         raise ShkError(
             EXIT_LOCAL, "remote_failed", f"{action}: exit {result.returncode}. {tail}".strip()

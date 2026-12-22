@@ -329,12 +329,7 @@ class LocalExecutorTests(unittest.TestCase):
     def test_check(self):
         result = executor.Result
         self.assertEqual(executor.check(result("complete", "x"), "read").stdout, "x")
-        for status, code in (
-            ("unavailable", 4),
-            ("timeout", 4),
-            ("unknown", 5),
-            ("failed", 1),
-        ):
+        for status, code in (("unavailable", 4), ("timeout", 4), ("failed", 1)):
             with self.subTest(status=status), self.assertRaises(ShkError) as caught:
                 executor.check(result(status, "", "tail\n", 9), "status")
             self.assertEqual(caught.exception.code, code)
@@ -351,11 +346,6 @@ class SherlockTextTests(unittest.TestCase):
                 "query: no complete reply within the timeout. tail",
                 "run shk doctor, then retry once after a minute; if it times out again, raise "
                 "command_timeout in the project config",
-            ),
-            "unknown": (
-                5,
-                "query: dispatched, outcome unknown. tail",
-                "wait at least 60 s, then run shk status; never resubmit blind",
             ),
             "failed": (1, "query: exit 9. tail", None),
         }
@@ -445,11 +435,6 @@ class SiteTransportTests(unittest.TestCase):
                 "query: no complete reply within the timeout. tail",
                 "run shk --site marlowe doctor, then retry once after a minute; if it times out "
                 "again, raise command_timeout in the project config",
-            ),
-            "unknown": (
-                5,
-                "query: dispatched, outcome unknown. tail",
-                "wait at least 60 s, then run shk --site marlowe status; never resubmit blind",
             ),
         }
         for status, (code, message, hint) in cases.items():
