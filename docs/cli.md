@@ -299,14 +299,14 @@ seen before the submit.
   Slurm enforces this only while its controller still holds the predecessor
   (`MinJobAge` again). For a job it no longer knows, `sbatch` accepts the option
   and drops the dependency: every element starts. In a waiting array of more
-  than 10 elements (`correspond_after_task_cnt`), the same happens to those
-  still without a record of their own when the predecessor is purged. An
-  element whose own predecessor is already purged while others still run waits
-  for the whole array and never starts if any element failed. So submit both
-  arrays together and let each element check its predecessor's output. When
-  every element must succeed, use `--after-ok` with the array id: Slurm rejects
-  an id it no longer knows. These limits were observed on Slurm 25.11.9 in a
-  local container, not on Sherlock.
+  than 10 elements (`correspond_after_task_cnt`, 10 by default), the same
+  happens to those still without a record of their own when the predecessor is
+  purged. An element whose own predecessor is already purged while others still
+  run waits for the whole array and never starts if any element failed. So
+  submit both arrays together and let each element check its predecessor's
+  output. When every element must succeed, use `--after-ok` with the array id:
+  Slurm rejects an id it no longer knows. These limits were observed on Slurm
+  25.11.9 in a local container, not on Sherlock.
   Both options may be used together. For example, `--array 8 --after-ok 10 --after-corr 20 30` requests `--dependency=afterok:10,aftercorr:20:30`.
   Slurm stores these dependencies at submission and does not transfer files.
   Observed on Sherlock: the stored `aftercorr` dependency
