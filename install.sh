@@ -50,10 +50,10 @@ def fetch(repo):
     # Ignore inherited Git repository/index and command configuration, including hooks.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-    subprocess.run(["git", "clone", "--quiet", "--depth=1", "--no-tags", "--branch=main",
+    subprocess.run(["git", "clone", "--quiet", "--depth=1", "--branch=main",
                     "--", URL, repo], env=env, check=True, timeout=120)
-    revision = subprocess.check_output(["git", "-C", repo, "rev-parse", "refs/heads/main"],
-                                       env=env, text=True, timeout=10).strip()
+    revision = subprocess.check_output(["git", f"--git-dir={repo}/.git", "rev-parse",
+                                        "refs/heads/main"], env=env, text=True, timeout=10).strip()
     if not re.fullmatch("[0-9a-f]{40}", revision):
         sys.exit("sherlock-kit: expected a full Git commit")
     return revision
@@ -73,7 +73,11 @@ def prepare(tmp, versions):
     repo, stage = tmp / "checkout", tmp / "release"
     commit = fetch(repo)
     # Preserve each job's binding even if python3 now points at another interpreter.
-    python = Path(sys._base_executable).resolve(strict=True)
+    # A Homebrew upgrade removes the keg, whose path a macOS Python reports, but keeps
+    # its opt link and the pythonX.Y name.
+    python = Path(re.sub("/Cellar/([^/]+)/[^/]+/", r"/opt/\1/", sys._base_executable)).absolute()
+    minor = python.with_name(f"python3.{sys.version_info.minor}")
+    python = minor if minor.exists() and minor.samefile(python) else python.resolve(strict=True)
     suffix = sha256(os.fsencode(python)).hexdigest()[:12]
     target = versions / f"{commit}-{suffix}"
     shutil.copytree(repo / PACKAGE, stage / PACKAGE)
@@ -101,7 +105,9 @@ def prepare(tmp, versions):
             conflict(target)
     else:
         stage.rename(target)
-    version = subprocess.check_output([target / "bin/shk", "--version"], text=True, timeout=10).strip()
+    # A job may lack what the caller's shell set, such as a module's LD_LIBRARY_PATH.
+    version = subprocess.check_output([target / "bin/shk", "--version"],
+                                      env={"PATH": os.defpath}, text=True, timeout=10).strip()
     if not version.endswith(f"(git {commit})"):
         sys.exit("sherlock-kit: installed commit does not match checkout")
     return target, version
@@ -140,18 +146,10 @@ def install(home, root):
         # One atomic pointer serves the CLI and all four skill directories.
         pending = tmp / "current"
         pending.symlink_to(target.relative_to(root))
-        created = []
-        try:
-            # Other tools may have written into the shared directories during the fetch.
-            for link, dest in missing_links(home, current).items():
-                link.symlink_to(dest)
-                created.append((link, dest))
-            pending.replace(current)
-        except OSError:
-            for link, dest in created:
-                if link.is_symlink() and link.readlink() == dest:
-                    link.unlink()
-            raise
+        # Other tools may have written into the shared directories during the fetch.
+        for link, dest in missing_links(home, current).items():
+            link.symlink_to(dest)
+        pending.replace(current)
     print(f"{version}: {home}/.local/bin/shk and both skills for Codex and Claude Code")
 
 
@@ -166,6 +164,8 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            print("sherlock-kit: another install is running; retry when it has finished",
+                  file=sys.stderr)
             sys.exit(75)
         install(home, root)
 

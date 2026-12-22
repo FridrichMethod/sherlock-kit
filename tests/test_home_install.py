@@ -18,6 +18,8 @@ set -eu
 test -z "${GIT_DIR-}${GIT_INDEX_FILE-}${GIT_WORK_TREE-}" || exit 91
 test "$PWD" = / || exit 92
 test -z "${FAIL_GIT-}" || exit 93
+# git 1.8.3.1 of RHEL 7 knows neither option.
+case " $* " in *" --no-tags "* | *" -C "*) exit 95 ;; esac
 if [ "$1" = clone ] && [ -n "${RACE_LINK-}" ]; then
     ln -s "$HOME/mine" "$RACE_LINK"
 fi
@@ -103,6 +105,22 @@ class HomeInstallTests(unittest.TestCase):
         self.assertNotIn("Traceback", run.stderr)
         return run
 
+    def replace_python(self, start=":", base=None):
+        """Simulate another installation interpreter, one that runs `start` first."""
+        alternate = self.tools / "python3"
+        alternate.unlink()
+        base = str(base or alternate)
+        driver = f"import sys; sys._base_executable = {base!r}; exec(sys.stdin.read())"
+        python = shlex.quote(sys.executable)
+        alternate.write_text(
+            f"#!/bin/sh\n{start}\n"
+            'if [ "$4" = "-" ]; then\n'
+            f"    exec {python} -I -S -B -c {shlex.quote(driver)}\n"
+            "fi\n"
+            f'exec {python} "$@"\n'
+        )
+        alternate.chmod(0o755)
+
     def call(self, path, *args):
         # The interpreter from setup stays usable with no python3 on the job PATH.
         return subprocess.check_output(
@@ -152,28 +170,68 @@ class HomeInstallTests(unittest.TestCase):
         self.sync()
         job = self.cli.resolve()
         version = self.call(job, "--version")
-        # Simulate an upgrade from one installation interpreter to another.
-        alternate = self.tools / "python3"
-        alternate.unlink()
-        driver = f"import sys; sys._base_executable = {str(alternate)!r}; exec(sys.stdin.read())"
-        python = shlex.quote(sys.executable)
-        alternate.write_text(
-            "#!/bin/sh\n"
-            'if [ "$4" = "-" ]; then\n'
-            f"    exec {python} -I -S -B -c {shlex.quote(driver)}\n"
-            "fi\n"
-            f'exec {python} "$@"\n'
-        )
-        alternate.chmod(0o755)
+        self.replace_python()
         self.sync()
         self.assertNotEqual(job, self.cli.resolve())
         self.check_active(self.first)
         self.assertEqual(self.call(job, "--version"), version)
 
+    def test_patch_upgrade_of_the_interpreter_keeps_the_launcher(self):
+        self.replace_python()
+        names = ("python3", f"python3.{sys.version_info.minor}")
+        old, new = self.tmp / "keg-1", self.tmp / "keg-2"
+        old.mkdir()
+        (self.tools / "python3").rename(old / "python")
+        for name in names:
+            (self.tools / name).symlink_to(old / "python")
+        self.sync()
+        # Homebrew replaces the versioned directory and links both names again.
+        old.rename(new)
+        for name in names:
+            (self.tools / name).unlink()
+            (self.tools / name).symlink_to(new / "python")
+        self.check_active(self.first)
+
+    def test_upgrade_of_a_macos_homebrew_keg_keeps_the_launcher(self):
+        # A macOS framework build reports its keg path, not the name on PATH.
+        keg, opt = self.tmp / "Cellar/python@3/1", self.tmp / "opt/python@3"
+        python = keg / f"bin/python3.{sys.version_info.minor}"
+        self.replace_python(base=python)
+        python.parent.mkdir(parents=True)
+        (self.tools / "python3").rename(python)
+        (self.tools / "python3").symlink_to(python)
+        opt.parent.mkdir()
+        opt.symlink_to(keg)
+        self.sync()
+        opt.unlink()
+        opt.symlink_to(keg.rename(keg.with_name("2")))
+        self.check_active(self.first)
+
+    def test_launcher_is_independent_of_an_active_venv(self):
+        venv = self.tmp / "venv"
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", venv], check=True)
+        self.sync(PATH=f"{venv / 'bin'}:{self.env['PATH']}")
+        self.assertNotIn(str(venv), self.cli.read_text())
+
+    def test_interpreter_that_needs_a_loaded_module_is_refused(self):
+        self.sync()
+        previous = self.cli.resolve()
+        self.replace_python('test -n "${MODULE-}" || exit 127')
+        self.sync(1, MODULE="loaded")
+        self.assertEqual(self.cli.resolve(), previous)
+        self.check_active(self.first)
+
     def test_failed_download_or_incomplete_release_keeps_previous_selection(self):
         self.sync()
         self.sync(1, FAIL_GIT="1")
         self.check_active(self.first)
+        cli = self.upstream / "src/sherlock_kit/cli.py"
+        working = cli.read_text()
+        cli.write_text('raise SystemExit("broken")\n')
+        self.publish()
+        self.sync(1)
+        self.check_active(self.first)
+        cli.write_text(working)
         (self.upstream / "src/sherlock_kit/data/skills/sherlock-kit-marlowe/SKILL.md").unlink()
         self.publish()
         self.sync(1)
@@ -218,7 +276,7 @@ class HomeInstallTests(unittest.TestCase):
         self.sync()
         with (self.root / "lock").open("r+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            self.sync(75)
+            self.assertIn("another install is running", self.sync(75).stderr)
         self.check_active(self.first)
         path = self.skills[0] / "SKILL.md"
         path.write_text("local change")
