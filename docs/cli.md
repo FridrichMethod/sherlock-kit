@@ -57,6 +57,11 @@ shk exec [--timeout DUR] [-- CMD [ARG ...]]
 - Operational results print one JSON document with `schema_version: 1` on
   stdout; `rules`, `--version` and help print text, and usage errors print
   text on stderr (exit 2).
+- An empty directory argument (an unset shell variable) is a usage error: LOCAL
+  of `push` and `pull`, DIR of `manifest`, `--project-dir` and
+  `install-skill --project`. Write `.` for the current directory.
+- A repeated `submit --task`, `cancel --task` or `--name`, `release --job-id`,
+  `update --job-id` or `pull --validate` is a usage error too.
 - `exec` is the one command outside the JSON replies: stdout carries the
   output of the command it runs, and `shk` adds nothing to it; see
   [exec](#exec).
@@ -994,7 +999,7 @@ it runs on the workstation or in a login-node session.
 
 `cancel --task` or `--name` cancels the live jobs of one name, running ones
 included. It always addresses the whole name and takes one `--task` or `--name`
-per call: a second one is exit 1 `spec_invalid` before any remote call.
+per call: a second one is a usage error (exit 2).
 
 Exit 0 is `action: "cancelled"`, with the ids that `squeue` listed in `jobs`, or
 `action: "nothing_live"`, with an empty `jobs`, when no job of that name is
