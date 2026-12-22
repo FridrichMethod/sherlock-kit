@@ -899,9 +899,10 @@ The following are confirmed in the official Slurm source at tag
   job id as outcome unknown (exit 5), never as a refusal.
 - `sbatch --wait` returns the submitted job's exit code after printing the job
   id ([`src/sbatch/sbatch.c`, lines 355-356](https://github.com/SchedMD/slurm/blob/slurm-25-11-9-1/src/sbatch/sbatch.c#L355);
-  [sbatch reference](https://slurm.schedmd.com/sbatch.html#OPT_wait)). A
-  script may carry `#SBATCH --wait`, so `shk submit` reads a strict job id on
-  stdout as an accepted submission whatever the exit code.
+  [sbatch reference](https://slurm.schedmd.com/sbatch.html#OPT_wait)).
+  `shk submit` refuses `#SBATCH --wait`. It reads a strict job id on stdout as
+  an accepted submission whatever the exit code, because only the controller's
+  success response carries the id.
 
 ### Test-only estimates
 

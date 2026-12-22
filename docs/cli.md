@@ -57,6 +57,11 @@ shk exec [--timeout DUR] [-- CMD [ARG ...]]
 - Operational results print one JSON document with `schema_version: 1` on
   stdout; `rules`, `--version` and help print text, and usage errors print
   text on stderr (exit 2).
+- An empty directory argument (an unset shell variable) is a usage error: LOCAL
+  of `push` and `pull`, DIR of `manifest`, `--project-dir` and
+  `install-skill --project`. Write `.` for the current directory.
+- A repeated `submit --task`, `cancel --task` or `--name`, `release --job-id`,
+  `update --job-id` or `pull --validate` is a usage error too.
 - `exec` is the one command outside the JSON replies: stdout carries the
   output of the command it runs, and `shk` adds nothing to it; see
   [exec](#exec).
@@ -246,8 +251,7 @@ The submission is accepted only when the stdout of `sbatch` is, trailing
 newlines aside, one line holding a strict job id, `N` or `N;CLUSTER` with N a
 positive decimal integer without a leading zero, matched as ASCII digits
 whatever the login locale: exit 0 `submitted`, and the staged files are renamed
-to the job id, whatever exit code `sbatch` returned (`sbatch --wait` returns
-the job's).
+to the job id, whatever exit code `sbatch` returned.
 
 Every other result once `sbatch` has started is outcome unknown, never a
 refusal:
@@ -279,18 +283,34 @@ seen before the submit.
   so a `,` or `?` list is refused. When one of these jobs fails, the job that
   waits for it never runs, not even after the failed task is resubmitted, which
   gives it a new job id: cancel the waiting job and submit it again with
-  `--after-ok NEWID` and `--resubmit REASON`.
+  `--after-ok NEWID` and `--resubmit REASON`. List only jobs that are active or
+  ended less than `MinJobAge` (300 s by default) ago: Slurm no longer knows an
+  older one and rejects the submission with `Job dependency problem` (exit 5, on
+  Marlowe exit 3), even when that job succeeded
+  ([sbatch](https://slurm.schedmd.com/sbatch.html#OPT_dependency)). Leave out one
+  that is `done`.
 - `--after-corr` (alias `--aftercorr`) takes one or more whole predecessor
   job IDs and is repeatable. For arrays, each downstream index can start
   when the same index succeeds in every listed upstream array. Use matching
-  index sets. An index never starts when the same index of an upstream array
+  index sets. An index does not start when the same index of an upstream array
   failed; the others still do. Slurm treats a non-array predecessor as
   `afterok`.
+  Slurm enforces this only while its controller still holds the predecessor
+  (`MinJobAge` again). For a job it no longer knows, `sbatch` accepts the option
+  and drops the dependency: every element starts. In a waiting array of more
+  than 10 elements (`correspond_after_task_cnt`, 10 by default), the same
+  happens to those still without a record of their own when the predecessor is
+  purged. An element whose own predecessor is already purged while others still
+  run waits for the whole array and never starts if any element failed. So
+  submit both arrays together and let each element check its predecessor's
+  output. When every element must succeed, use `--after-ok` with the array id:
+  Slurm rejects an id it no longer knows. These limits were observed on Slurm
+  25.11.9 in a local container, not on Sherlock.
   Both options may be used together. For example, `--array 8 --after-ok 10 --after-corr 20 30` requests `--dependency=afterok:10,aftercorr:20:30`.
   Slurm stores these dependencies at submission and does not transfer files.
-  Observed live: the stored `aftercorr` dependency
+  Observed on Sherlock: the stored `aftercorr` dependency
   [between two held arrays](validation/observed-slurm.md#a-held-array-that-waits-for-another);
-  a start that satisfies one is not observed.
+  a start that satisfies one is not observed there.
 - `--constraint`, `--prefer` and `--signal` reach `sbatch` unchanged; one that
   is given but empty or whitespace-only (an unset shell variable, for example)
   is refused offline, exit 1 `spec_invalid`.
@@ -477,10 +497,11 @@ The script's leading `#SBATCH` lines may set anything except what `shk` owns
 `-J`/`--job-name`, `-H`/`--hold`, and `--comment` when `--submission-token`
 sets Comment), the options that `sbatch` refuses beside the `--mem` and
 `--cpus-per-task` of `shk` (`--mem-per-cpu`, `--mem-per-gpu`,
-`--cpus-per-gpu`) and a `hetjob` or `packjob` separator: heterogeneous jobs are
-refused. Matching follows sbatch's own parsing, so abbreviated long options
-(`--part=gpu`) and short flags bundled after value-less ones (`-Hp gpu`) count
-too.
+`--cpus-per-gpu`), `-W`/`--wait`, with which `sbatch` returns only after the job
+has ended ([`shk wait`](#wait) replaces it), and a `hetjob` or `packjob`
+separator: heterogeneous jobs are refused. Matching follows sbatch's own
+parsing, so abbreviated long options (`--part=gpu`) and short flags bundled
+after value-less ones (`-Hp gpu`) count too.
 
 `shk` always passes `--cpus-per-task`, `--mem`, `--time`, `--ntasks` (1 unless
 `--tasks N`), `--chdir`, `--output`, `--error`, `--export` and `--requeue` or
@@ -977,7 +998,7 @@ it runs on the workstation or in a login-node session.
 
 `cancel --task` or `--name` cancels the live jobs of one name, running ones
 included. It always addresses the whole name and takes one `--task` or `--name`
-per call: a second one is exit 1 `spec_invalid` before any remote call.
+per call: a second one is a usage error (exit 2).
 
 Exit 0 is `action: "cancelled"`, with the ids that `squeue` listed in `jobs`, or
 `action: "nothing_live"`, with an empty `jobs`, when no job of that name is
@@ -1214,7 +1235,11 @@ immediately before `scontrol release`. N releases an array only while Slurm
 holds it as one record. An array that has split (one submitted with
 `--after-corr`, or one with an element already released) is refused
 `ambiguous`: release each element as `N_TASK`, or cancel the array and resubmit
-it without `--hold`.
+it without `--hold`. A job that is no longer under a user hold is refused `hold`
+while it is pending and `state` once it runs or has ended, and an array N is
+refused `ambiguous` once one of its elements has started: after an earlier
+release this normally means that the release took effect, so read
+`shk status --job-id N` before you retry or cancel anything.
 
 `requeue --self` has no arbitrary ID option. It requires:
 
@@ -1621,9 +1646,8 @@ remotely.
 `push` rsyncs LOCAL/ through the DTN into an absolute REMOTE under
 `remote_root` (`--anywhere` lifts that) and never deletes.
 
-- Pushed files keep their local modification times (`rsync -t`, so a re-push
-  skips unchanged files instead of rewriting them); inputs that are old
-  locally can therefore be purge-eligible on scratch soon after a push.
+- Pushed files keep their local modification times (`rsync -t`), so a re-push
+  skips unchanged files instead of rewriting them.
 - REMOTE's parent must already exist. Create a missing one first, for example
   `shk exec -- mkdir -p /scratch/users/USER/demo`.
 - Symlinks are sent as links, not as the files they point to. A link that
@@ -1697,6 +1721,11 @@ A file named `SHA256SUMS` in a subdirectory is neither listed nor pulled:
 `manifest` names it in `skipped`. A subdirectory that is pulled by itself needs
 its own `SHA256SUMS`; a checksum file that should be pulled with the parent
 directory needs another name.
+
+A `--resubmit` runs in the same run directory, and the manifest lists every file
+under DIR, so files of the earlier attempt that the new one does not overwrite
+are pulled as its results: when the rerun must not build on that attempt, submit
+it with a new `--run-dir` (named in `status` and `wait` too) and pull from there.
 
 ## `doctor`
 

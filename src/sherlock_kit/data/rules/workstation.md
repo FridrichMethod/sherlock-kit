@@ -18,7 +18,7 @@ Sherlock's `/etc/agents/AGENTS.md` takes precedence; only its numbered rules are
 - Bounded deterministic controllers may submit/poll inside allocations with `shk --executor local`. Never submit GPU work while developing/testing sherlock-kit.
 
 ### Data
-- `shk push`/`shk pull` use the DTN (Globus for large/cross-site data); never run commands there. Pull verifies `SHA256SUMS`, runs `--validate NAME`, then promotes. Push keeps mtimes: old inputs may already be purge-eligible, so stage just before use.
+- `shk push`/`shk pull` use the DTN (Globus for large/cross-site data); never run commands there. Pull verifies `SHA256SUMS`, runs `--validate NAME`, then promotes.
 - Never extend scratch lifetime by touch/rewrite/copy-over or refresh helpers, even once: account termination. Keep durable copies in GROUP_HOME/Oak or the workstation; intensive I/O stays off HOME/GROUP_HOME.
 - Low/Moderate Risk only; ask when unclear. Access only own/explicitly shared files and jobs and own processes; visibility is not authorization.
 

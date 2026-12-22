@@ -455,7 +455,8 @@ counts as the newest, but a cancelled one counts as the earliest: a windowed
    `-p`/`--partition`, `-a`/`--array`, `-d`/`--dependency`, `-b`/`--begin`,
    `-J`/`--job-name`, `-H`/`--hold`, and `--comment` when a submission token
    sets Comment), set one that sbatch refuses beside `shk`'s own
-   (`--mem-per-cpu`, `--mem-per-gpu`, `--cpus-per-gpu`) or start a
+   (`--mem-per-cpu`, `--mem-per-gpu`, `--cpus-per-gpu`), set `-W`/`--wait`,
+   with which sbatch returns only after the job has ended, or start a
    heterogeneous job (`hetjob`, `packjob`); a borrowed partition needs
    `--courtesy-ack`. The denylist follows sbatch's getopt parsing: abbreviated
    long options (`--part`) and short flags bundled after value-less ones
@@ -550,9 +551,8 @@ counts as the newest, but a cancelled one counts as the earliest: a windowed
      returned, so both are matched as ASCII bytes whatever the login locale
      (digits or letters of another script are never an id). The id reaches
      the client only in the controller's success response, so it is positive
-     evidence of acceptance whatever exit code `sbatch` returned
-     (`sbatch --wait` returns the job's exit code). The staged files are
-     renamed to the job id. Nothing else is ever read as a job id.
+     evidence of acceptance whatever exit code `sbatch` returned. The staged
+     files are renamed to the job id. Nothing else is ever read as a job id.
    - `SHK_UNPARSED`, with the `sbatch` exit code and Slurm's stderr as
      evidence: every other result once `sbatch` has started, whether it exited
      0 or not. The outcome is unknown, exit 5, with the reply
@@ -765,9 +765,7 @@ process on the executor host without a zone, which the constant
 into an absolute REMOTE under `remote_root` (unless `--anywhere`) and never
 deletes. `-t` keeps the local modification times: a re-push compares size and
 time and skips unchanged files, where rewriting them would refresh their purge
-clock on scratch, which looks like purge evasion. The cost is stated plainly:
-pushed files keep their local modification times, so inputs that are old
-locally can be purge-eligible soon after a push. With plain `--partial`, a
+clock on scratch, which looks like purge evasion. With plain `--partial`, a
 push that fails or times out can leave a truncated file under its final name,
 also where a complete older copy was: rerun the push to exit 0 before any job
 reads REMOTE.
