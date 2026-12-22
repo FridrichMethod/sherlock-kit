@@ -91,7 +91,7 @@ class MarloweStatus(OnMarlowe, Flow):
 
     def test_the_anomalies_read_the_table_of_the_site(self):
         read = slurm.parse_read(
-            f"SHK_Q|594100|PENDING|preempt|{NAME}\n"
+            f"SHK_Q|594100|PENDING|preempt|2026-11-21T17:10:00|{NAME}\n"
             f"SHK_A|594100|PREEMPTED|preempt|30|8|{GPU_TRES}|2026-11-21T17:05:08|0|0:0|{NAME}\n"
             f"SHK_A|594100|PENDING|preempt|0|0||2026-11-21T17:05:08|1|0:0|{NAME}\n"
             "SHK_RC squeue 0\nSHK_RC sacct 0\nSHK_END\n",

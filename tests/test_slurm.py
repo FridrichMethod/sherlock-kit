@@ -30,8 +30,8 @@ READ = (
 )
 
 
-def q(job, state="PENDING", partition="normal", name=N):
-    return f"{job}|{state}|{partition}|{name}"
+def q(job, state="PENDING", partition="normal", name=N, submitted="2026-10-10T12:00:00"):
+    return f"{job}|{state}|{partition}|{submitted}|{name}"
 
 
 def a(
@@ -309,6 +309,7 @@ class ResolveTests(unittest.TestCase):
                 self.assertEqual(
                     (result["state"], tasks[kind], tasks["by_state"]), (state, 1, {"REQUEUED": 1})
                 )
+                self.assertEqual(result["current"]["cost"]["final"], state == "failed")
         array = resolve(acct=[a("300_0"), a("300_1"), a("300_2", "REQUEUED")])
         self.assertEqual((array["state"], array["current"]["tasks"]["failed"]), ("failed", 1))
 
@@ -331,23 +332,60 @@ class ResolveTests(unittest.TestCase):
         result = resolve(acct=[rerun, old])
         self.assertEqual((result["state"], result["current"]["job_id"]), ("done", "5"))
         self.assertEqual([job["job_id"] for job in result["history"]], ["67043327"])
-        queued = resolve([q("5")], [old])  # accounting has no row of it yet
+        # Accounting has no row of it yet.
+        queued = resolve([q("5", submitted="2026-10-11T12:00:00")], [old])
         self.assertEqual((queued["state"], queued["current"]["job_id"]), ("live", "5"))
 
-    def test_without_an_accounting_row_only_a_cancelled_job_is_older_than_the_others(self):
-        def found(queue, acct):
-            result = resolve(queue, acct)
-            return result["state"], result["current"]["job_id"]
-
-        # Cancelled while held: squeue lists job 100 for a while, a windowed sacct never does.
-        held = q("100", "CANCELLED")
-        for state, expected in (("RUNNING", "live"), ("COMPLETED", "done")):
-            with self.subTest(state=state):
-                rerun = found([held, q("101", state)], [a("101", state)])
-                self.assertEqual(rerun, (expected, "101"))
-        self.assertEqual(found([held, q("101")], []), ("live", "101"))  # the rerun is held too
-        # Ended before accounting shows it at all.
-        self.assertEqual(found([q("101", "COMPLETED")], [a("100", "FAILED")]), ("done", "101"))
+    def test_squeue_gives_the_submission_time_of_a_job_that_accounting_does_not_list(self):
+        first, second, third = (f"2026-10-{day}T12:00:00" for day in (10, 11, 12))
+        done = a("100", submitted=first)
+        held = q("67043327", "CANCELLED", submitted=first)  # a windowed sacct never lists it
+        for case, queue, acct, expected in (
+            (
+                "rerun cancelled while held",
+                [q("200", "CANCELLED", submitted=second)],
+                [done],
+                ("failed", "200"),
+            ),
+            (
+                "rerun of a job cancelled while held, after the job ids wrapped",
+                [held, q("5", "RUNNING", submitted=second)],
+                [a("5", "RUNNING", submitted=second)],
+                ("live", "5"),
+            ),
+            ("neither is listed", [held, q("5", submitted=second)], [], ("live", "5")),
+            (
+                "ended before accounting lists it",
+                [q("200", "COMPLETED", submitted=second)],
+                [done],
+                ("done", "200"),
+            ),
+            (
+                "a requeue is no new submission",
+                [q("100", submitted=third)],
+                [a("100", "PREEMPTED", submitted=first), a("200", submitted=second)],
+                ("live", "200"),
+            ),
+            (
+                "nor is that of one array element",
+                [q("100_0", submitted=first), q("100_1", "REQUEUE_HOLD", submitted=third)],
+                [a("200", submitted=second)],
+                ("live", "200"),
+            ),
+            (
+                "accounting does not know the time",
+                [q("100", "COMPLETED", submitted=second)],
+                [a("100", submitted="Unknown"), a("200", submitted=first)],
+                ("done", "100"),
+            ),
+        ):
+            with self.subTest(case=case):
+                result = resolve(queue, acct)
+                self.assertEqual((result["state"], result["current"]["job_id"]), expected)
+                self.assertEqual(result["history"][0]["submitted"], f"{first}Z")
+        unknown = resolve([q("200", submitted="N/A")], [a("100", submitted="")])
+        self.assertEqual(unknown["current"]["job_id"], "200")
+        self.assertIsNone(unknown["history"][0]["submitted"])
 
     def test_arrays_throttle_aggregates_and_counts(self):
         live = current(

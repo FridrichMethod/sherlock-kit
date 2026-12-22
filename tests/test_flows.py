@@ -298,10 +298,10 @@ class SubmitFlows(Flow):
         staged_script = rf"/\.shk/{name}\.20261010T120000Z-[0-9a-f]{{4}}\.sh\Z"
         self.assertRegex(sbatch["argv"][-1], staged_script)
         conf = {"SLURM_CONF": "/etc/slurm/slurm.conf"}
-        squeue_env = {**conf, "SLURM_BITSTR_LEN": "0"}
-        sacct_env = {**squeue_env, "SLURM_TIME_FORMAT": "standard"}
+        live_env = {**conf, "SLURM_BITSTR_LEN": "0"}
+        read_env = {**live_env, "SLURM_TIME_FORMAT": "standard"}
         seen = [call["env"] for call in self.slurm.calls()]  # squeue, sacct, squeue, sbatch
-        self.assertEqual(seen, [squeue_env, sacct_env, squeue_env, conf])
+        self.assertEqual(seen, [read_env, read_env, live_env, conf])
         self.assertEqual(self.slurm.state()["jobs"][0]["script"], SCRIPT)
         refusal = {
             "schema_version": 1,
@@ -752,6 +752,21 @@ class StatusCancelOccupancyFlows(Flow):
             [(job["job_id"], job["state"]) for job in entry["history"]], [("67043327", "failed")]
         )
         self.assertIn("is done (newest job 5)", self.submit()[1]["message"])
+
+    def test_a_job_without_an_accounting_row_is_ordered_by_its_utc_time_in_squeue(self):
+        self.knobs(TZ="PST8")
+        name = spec.job_name("demo", "default", "a")
+        jobs = [self.slurm.add(name, "PENDING", "PENDING") for _ in range(2)]  # unstarted arrays
+        state = self.slurm.state()
+        state["jobs"][1]["submit"] -= 3600  # the higher id is the older job
+        self.slurm.path.write_text(json.dumps(state))
+        entry = self.entry("a", 6)  # duplicate_live
+        self.assertEqual(entry["current"]["job_id"], str(jobs[0]))
+        submitted = datetime.fromtimestamp(state["jobs"][1]["submit"], UTC)
+        self.assertEqual(
+            (entry["history"][0]["job_id"], entry["history"][0]["submitted"]),
+            (str(jobs[1]), f"{submitted:%Y-%m-%dT%H:%M:%SZ}"),
+        )
 
     def test_stale_spec_files_submit_like_new_and_anomalies_exit_6(self):
         self.shk_dir("old").mkdir(parents=True)
