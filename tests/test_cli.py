@@ -312,6 +312,21 @@ class DoctorTests(TempCase):
             )
         )
 
+    def test_doctor_warns_about_an_rsync_that_push_and_pull_cannot_use(self):
+        warning = (
+            "push and pull need rsync 3.0 or newer (--protect-args) first on PATH; "
+            "the rsync that ships with macOS lacks it"
+        )
+        tools = install_fake_ssh(self.tmp).bin
+        code, report = self.doctor("--executor", "ssh", "doctor", PATH=str(tools))
+        self.assertEqual((code, report["ok"], report["warnings"]), (0, True, [warning]))
+        self.assertIsNone(report["tools"]["rsync"])
+        (tools / "rsync").write_text('#!/bin/sh\n[ "$1" != --protect-args ]\n')
+        (tools / "rsync").chmod(0o755)
+        code, report = self.doctor("--executor", "ssh", "doctor")
+        self.assertEqual((code, report["ok"], report["warnings"]), (0, True, [warning]))
+        self.assertEqual(self.doctor("--executor", "local", "doctor")[1]["warnings"], [])
+
     def test_remote_doctor(self):
         code, report = self.doctor("--executor", "ssh", "doctor", "--remote")
         self.assertEqual((code, report["remote"]["status"]), (0, "complete"))
