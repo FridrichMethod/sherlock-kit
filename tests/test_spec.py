@@ -43,6 +43,8 @@ DEFAULTS = {
     "signal": None,
     "requeue": None,
     "after_ok": [],
+    "after_corr": [],
+    "cpu_thread_budget": None,
     "run_dir": None,
     "courtesy_ack": False,
     "resubmit": None,

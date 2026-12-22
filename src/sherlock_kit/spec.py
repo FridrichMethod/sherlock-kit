@@ -376,7 +376,7 @@ def resources(
         prefer=optional_text("prefer", args.prefer),
         signal=optional_text("signal", args.signal),
         after_ok=after_ok(args.after_ok),
-        after_corr=after_corr(getattr(args, "after_corr", [])),
+        after_corr=after_corr(args.after_corr),
         partitions=None if members is None else tuple(member.name for member in members),
     )
 
@@ -501,7 +501,7 @@ def build(
     name = job_name(project, campaign, task)
     profile, members = partition_request(args.partition, site)
     wanted = resources(args, profile, members)
-    thread_budget = getattr(args, "cpu_thread_budget", None)
+    thread_budget = args.cpu_thread_budget
     thread_policy = cpu_threads.policy(
         config.cpu_thread_budget if thread_budget is None else thread_budget, wanted.cpus
     )
