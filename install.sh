@@ -75,9 +75,10 @@ def prepare(tmp, versions):
     # Preserve each job's binding even if python3 now points at another interpreter.
     # A Homebrew upgrade removes the keg, whose path a macOS Python reports, but keeps
     # its opt link and the pythonX.Y name.
-    python = Path(re.sub("/Cellar/([^/]+)/[^/]+/", r"/opt/\1/", sys._base_executable)).absolute()
+    python = Path(sys._base_executable).absolute()
     minor = python.with_name(f"python3.{sys.version_info.minor}")
     python = minor if minor.exists() and minor.samefile(python) else python.resolve(strict=True)
+    python = Path(re.sub("/Cellar/([^/]+)/[^/]+/", r"/opt/\1/", str(python)))
     suffix = sha256(os.fsencode(python)).hexdigest()[:12]
     target = versions / f"{commit}-{suffix}"
     shutil.copytree(repo / PACKAGE, stage / PACKAGE)
