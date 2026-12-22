@@ -678,7 +678,12 @@ def _register_submit(subparsers: Subparsers) -> None:
     parser.add_argument("--mem", required=True, help="16G or 16000M")
     parser.add_argument("--time", required=True, help="2h, 90m or H:MM:SS")
     parser.add_argument("--gpus", type=int, default=0)
-    parser.add_argument("--tasks", type=int, default=1)
+    parser.add_argument(
+        "--tasks",
+        type=int,
+        default=1,
+        help="Slurm tasks (--ntasks), default 1; overrides the script",
+    )
     parser.add_argument("--array", metavar="N[%M]", help="N tasks (2-1000), at most M at once")
     parser.add_argument("--constraint")
     parser.add_argument("--prefer", help="preferred node features (Slurm soft constraint)")
