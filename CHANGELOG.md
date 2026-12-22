@@ -57,19 +57,28 @@
   `truncated` stays in the reply and is always false.
 
 - Selection errors are refused with exit 1 `spec_invalid` before any remote
-  call: a second `--task` or `--name` of `shk cancel`, of which only the last
-  was cancelled; `--campaign` without `--task` on `status` and `wait`, which
-  was ignored; and an empty `--run-dir` on `submit`, `status` and `wait`, which
-  was read as if the option were absent.
+  call: `--campaign` without `--task` on `status` and `wait`, which was ignored,
+  and an empty `--run-dir` on `submit`, `status` and `wait`, which was read as
+  if the option were absent.
+
+- Two mistakes in the arguments are usage errors (exit 2) before anything runs.
+  One is a repeated `submit --task`, `cancel --task` or `--name`,
+  `release --job-id`, `update --job-id` or `pull --validate`, of which only the
+  last value took effect. The other is an empty LOCAL of `push` or `pull`, DIR
+  of `manifest`, `--project-dir` or `install-skill --project` (an unset shell
+  variable), which meant the current directory: write `.` for that.
 
 - When a reply is lost or a remote step fails, `submit`, `cancel`, `release`,
   `requeue`, `update` and the status reads pass on the last 2,000 characters of
   the client's error text, in `detail` or in the message.
 
-- `shk submit` refuses four more `#SBATCH` options with exit 3
-  `sbatch_directive`: `--tres-per-task`, which can ask for GPUs, and
+- `shk submit` refuses five more `#SBATCH` options with exit 3
+  `sbatch_directive`: `--tres-per-task`, which can ask for GPUs;
   `--mem-per-cpu`, `--mem-per-gpu` and `--cpus-per-gpu`, which `sbatch` refuses
-  beside the `--mem` and `--cpus-per-task` of `shk`.
+  beside the `--mem` and `--cpus-per-task` of `shk`; and `--wait` (`-W`), with
+  which `sbatch` returns only after the job has ended, so that the submit of a
+  longer job ended in exit 5 although the job was queued. A script that has it
+  must drop it; `shk wait` replaces it.
 
 - `shk submit` with `--gpus` above 1 and one task adds `--nodes=1` after `-G N`,
   so that Slurm cannot spread the GPUs over nodes where the script does not
@@ -114,6 +123,15 @@
   closes the pipe (`shk ... | head`). `config_required` names the exact
   directory with `--project-dir` and both configuration files in its hint.
 
+- Other error texts name the right next step; their exit codes and error tokens
+  do not change. The hint for a refused `#SBATCH` option says what replaces it.
+  A plain submit of a completed task no longer asks for the cause of a failure.
+  `validator_unknown` names the configuration file and its validators, or says
+  that no configuration was found. `manifest_incomplete` has a hint of its own
+  when files that `SHA256SUMS` lists are missing. A `~/.ssh/config` option that
+  the local OpenSSH does not know no longer asks for ControlMaster settings and
+  a new login; its master state is `unavailable`, not `not_configured`.
+
 - `sh install.sh` binds the CLI to a Python path that a patch upgrade keeps
   (`pythonX.Y`, or the `opt` link of Homebrew), checks the new CLI without the
   caller's environment, so a `python3` that needs a loaded module is refused,
@@ -122,12 +140,20 @@
 
 - The skills and guides add what an agent could not see from a reply: a job
   submitted with `--after-ok` on a failed job never runs, not even after the
-  resubmission; a command that reads stdin swallows the rest of a `shk exec`
+  resubmission; Slurm refuses `--after-ok` on a job that ended some minutes
+  ago, even a successful one, and drops an `--after-corr` on it; a `--resubmit`
+  runs in the run directory of the earlier attempt, whose leftover files its
+  manifest lists; a command that reads stdin swallows the rest of a `shk exec`
   script; `cancel` can answer `nothing_live` with exit 0; `push` sends symlinks
   as links; the elements of an array share one run directory and one manifest;
   an unanswered allocation proof is worth one retry; a submit makes several
   remote calls; and the task count comes from `--tasks`. Rerun the user install,
   or `shk install-skill` in a project, to replace the installed skills.
+
+- The Sherlock workstation rules, the Sherlock skill and the guides no longer
+  say that pushed files with old modification times may already be
+  purge-eligible: Sherlock counts its 90 days from the last write of the
+  contents, and a push writes them.
 
 ## 0.17.0
 
