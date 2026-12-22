@@ -77,7 +77,7 @@ def register(subparsers: Subparsers) -> None:
     parser.add_argument(
         "--max-pending",
         metavar="DUR",
-        help="at least 1m: end when a live name has had no running task for this long",
+        help="at least 1m: end when a live name's current job has had no running task for this long",
     )
     parser.add_argument(
         "--wake-on",
