@@ -334,6 +334,21 @@ class ResolveTests(unittest.TestCase):
         queued = resolve([q("5")], [old])  # accounting has no row of it yet
         self.assertEqual((queued["state"], queued["current"]["job_id"]), ("live", "5"))
 
+    def test_without_an_accounting_row_only_a_cancelled_job_is_older_than_the_others(self):
+        def found(queue, acct):
+            result = resolve(queue, acct)
+            return result["state"], result["current"]["job_id"]
+
+        # Cancelled while held: squeue lists job 100 for a while, a windowed sacct never does.
+        held = q("100", "CANCELLED")
+        for state, expected in (("RUNNING", "live"), ("COMPLETED", "done")):
+            with self.subTest(state=state):
+                rerun = found([held, q("101", state)], [a("101", state)])
+                self.assertEqual(rerun, (expected, "101"))
+        self.assertEqual(found([held, q("101")], []), ("live", "101"))  # the rerun is held too
+        # Ended before accounting shows it at all.
+        self.assertEqual(found([q("101", "COMPLETED")], [a("100", "FAILED")]), ("done", "101"))
+
     def test_arrays_throttle_aggregates_and_counts(self):
         live = current(
             [q("300_1", "RUNNING"), q("300_[2-3%2]", "PENDING")],
