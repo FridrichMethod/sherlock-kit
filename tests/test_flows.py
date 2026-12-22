@@ -680,9 +680,8 @@ class StatusCancelOccupancyFlows(Flow):
 
     def test_an_empty_run_dir_is_checked_without_a_remote_root(self):
         (self.tmp / "sherlock-kit.toml").write_text('project = "demo"\n')
-        with patch.object(spec, "run_directory", wraps=spec.run_directory) as checked:
-            self.shk("status", "--task", "a", "--run-dir", "")
-        self.assertEqual([call.args[0] for call in checked.call_args_list], [""])
+        code, out = self.shk("status", "--task", "a", "--run-dir", "")
+        self.assertEqual((code, out["error"]), (1, "spec_invalid"))
 
     def test_status_all_without_a_config_keeps_every_shk_name(self):
         (self.tmp / "sherlock-kit.toml").unlink()

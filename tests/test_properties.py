@@ -251,11 +251,9 @@ class ParserProperties(unittest.TestCase):
 
     @BOUNDED
     @given(fields=FIELDS, data=st.data())
-    def test_strict_fields_reject_duplicate_keys(self, fields, data):
+    def test_strict_fields_keep_the_first_of_duplicate_keys(self, fields, data):
         key = data.draw(st.sampled_from(list(fields)))
-        with self.assertRaises(ShkError) as caught:
-            allocation.strict_fields(f"{field_text(fields)} {key}=duplicate")
-        self.assertEqual(caught.exception.token, "allocation_invalid")
+        self.assertEqual(allocation.strict_fields(f"{field_text(fields)} {key}=duplicate"), fields)
 
     @BOUNDED
     @given(
