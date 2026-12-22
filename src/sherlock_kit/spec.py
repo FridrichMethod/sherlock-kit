@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -441,7 +442,9 @@ def sbatch_argv(
 
 def _git(root: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", "--no-optional-locks", "-C", str(root), *argv],
+        ["git", *argv],
+        cwd=root,
+        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},  # git before 2.15 has no option for it
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

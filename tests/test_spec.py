@@ -4,6 +4,8 @@ import hashlib
 import io
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ from argparse import Namespace
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from fakes import SRC
 
@@ -441,6 +444,18 @@ class ProfileAndArgvTests(Case):
         self.assertEqual(json.loads(self.build().text)["git"], {"head": head, "dirty": False})
         (self.tmp / "job.sh").write_bytes(SCRIPT + b"echo changed\n")
         self.assertEqual(json.loads(self.build().text)["git"], {"head": head, "dirty": True})
+        # git 1.8.3 has neither -C nor --no-optional-locks; the variable asks the same of a new git.
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        (tools / "git").write_text(
+            "#!/bin/sh\n"
+            'case "$1" in -*) echo "Unknown option: $1" >&2; exit 129 ;; esac\n'
+            '[ "$GIT_OPTIONAL_LOCKS" = 0 ] || exit 1\n'
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n'
+        )
+        (tools / "git").chmod(0o700)
+        with patch.dict(os.environ, {"PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}):
+            self.assertEqual(self.build().document["git"], {"head": head, "dirty": True})
 
 
 class CommandLineTests(Case):
