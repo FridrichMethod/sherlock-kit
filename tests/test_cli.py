@@ -20,7 +20,7 @@ from fakes import ROOT, SRC, install_fake_ssh
 
 sys.path.insert(0, str(SRC))
 import sherlock_kit
-from sherlock_kit import cli
+from sherlock_kit import cli, executor
 from sherlock_kit.errors import Outcome, ShkError
 
 CHECK = ["-O", "check", "-oBatchMode=yes"]
@@ -337,6 +337,31 @@ class DoctorTests(TempCase):
         )
         self.assertEqual((code, report["remote"]["status"]), (4, "auth_required"))
         self.assertTrue(all("-O" in c for c in self.fake.calls()))
+        code, report = self.doctor(
+            "--executor", "ssh", "doctor", "--remote", FAKE_SSH_MODE="disconnect"
+        )
+        self.assertEqual(
+            (code, report["ok"], report["remote"]["status"]), (4, False, "unavailable")
+        )
+
+    def test_remote_doctor_missing_tool_and_failed_program(self):
+        reply = "SHK_TOOL sbatch -\n" + "".join(
+            f"SHK_TOOL {tool} /usr/bin/{tool}\n" for tool in ("squeue", "sacct", "sha256sum")
+        )
+        for result, problems in (
+            (
+                executor.Result("complete", reply + "SHK_END\n"),
+                ["sbatch is not on the remote PATH"],
+            ),
+            (executor.Result("failed", returncode=1), []),
+        ):
+            with (
+                self.subTest(status=result.status),
+                patch.object(executor, "run_program", return_value=result),
+            ):
+                code, report = self.doctor("--executor", "ssh", "doctor", "--remote")
+                self.assertEqual((code, report["ok"], report["problems"]), (1, False, problems))
+                self.assertEqual(report["remote"]["status"], result.status)
 
     def test_doctor_local_permission_denial(self):
         code, report = self.doctor(
