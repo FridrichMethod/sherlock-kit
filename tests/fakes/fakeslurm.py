@@ -10,8 +10,8 @@ name or a comma-separated list. A restart has started once its elapsed time is a
 
 Live Sherlock facts modelled: array tasks that never started (throttle-held) have no sacct
 row and show in squeue as one N_[a-b%t] PENDING aggregate (reason JobArrayTaskLimit, which
-shk does not read), into which squeue also folds the requeued and held tasks of the array with
-the same partition text, unless --array asks for one row per task; started tasks are N_k rows
+shk does not read), into which squeue also folds the requeued and held tasks of the array,
+unless --array asks for one row per task; started tasks are N_k rows
 with distinct JobIDRaw, except the last task to leave the array, which keeps N (query.sh does
 not ask for JobIDRaw, so the quirk cannot confuse the parser); --duplicates prints one row per
 restart (Restarts 0, 1, ...); squeue -t all forgets a finished job after MinJobAge; sbatch
@@ -248,11 +248,7 @@ def _queue_entries(job, each):
         return [(str(job["id"]), newest[0])]
     waiting = []
     if not each and any(_never_started(task) for task in job["tasks"]):
-        waiting = [
-            i
-            for i, top in enumerate(newest)
-            if top["state"] in PENDING and _partition(job, top, True) == job["partition"]
-        ]
+        waiting = [i for i, top in enumerate(newest) if top["state"] in PENDING]
     entries = [(f"{job['id']}_{i}", top) for i, top in enumerate(newest) if i not in waiting]
     if waiting:
         throttle = job["array"]["throttle"]

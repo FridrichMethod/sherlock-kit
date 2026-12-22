@@ -442,7 +442,7 @@ class StatusByTask(Flow):
         current = self.current()
         self.assertEqual((current["partition"], current["ran_on"]), ("gpu", []))
 
-    def test_an_array_on_two_members_lists_both_and_a_pending_aggregate_adds_nothing(self):
+    def test_an_array_on_two_members_lists_both_and_a_pending_element_adds_nothing(self):
         job = self.submit_set("--array", "3", partition="gpu,bioe")
         self.assertEqual(self.current()["ran_on"], [])
         self.slurm.set(job, "RUNNING", partition="gpu")
