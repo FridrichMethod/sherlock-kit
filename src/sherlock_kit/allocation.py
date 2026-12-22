@@ -200,7 +200,10 @@ class Collector:
                 f"{action} scheduler query failed (exit {code}): {said}"
             )
         if not raw:
-            raise invalid(f"missing {action} evidence")
+            message = f"allocation {action}: empty reply (exit 0). {said}".strip()
+            if "Invalid hostlist" in said:  # scontrol show hostnames exits 0 here too
+                raise invalid(message)
+            raise ShkError(EXIT_LOCAL, "malformed_read", message, hint="retry once after 60 s")
         return raw
 
     def hosts(self, expression: str) -> list[str]:

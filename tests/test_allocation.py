@@ -5,7 +5,8 @@ users and hosts): jobs carry AllocTRES and no Gres; steps print NodeList, Nodes 
 CPUs, Tasks and TRES; an array element's step is StepId=<ArrayJobId>_<ArrayTaskId>.<step>;
 the meta physical id (JobId == ArrayJobId) also returns every sibling record; listpids takes
 and prints only physical ids; pidinfo prints the physical job id and its remaining time.
-An unknown array task or step is "Job 44_3 not found" or "Job step 44.5 not found" on stdout.
+An unknown array task or step is "Job 44_3 not found" or "Job step 44.5 not found" on stdout;
+a malformed hostlist is "Invalid hostlist: TEXT" on stderr with exit 0.
 GPU node records print AvailableFeatures and ActiveFeatures before Gres and CfgTRES, as 25.11
 does; their GPU_SKU features follow Sherlock's labels, while the Gres and CfgTRES GPU types
 follow the Slurm source grammar (gpu:TYPE:COUNT with an optional (S:...) suffix, gpu:COUNT,
@@ -50,8 +51,14 @@ time.sleep(d.get("delay", {}).get(action, 0))
 if action in d.get("error", {}):
     sys.stderr.write(d["error"][action])
     sys.exit(1)
+if action in d.get("empty", {}):
+    sys.stderr.write(d["empty"][action])
+    sys.exit(0)
 reply = d[action].get(target)
 if reply is None:
+    if action == "hosts":
+        sys.stderr.write(f"Invalid hostlist: {target}\\n")
+        sys.exit(0)
     if action == "step" or (action == "job" and "_" in target):
         print(f"Job step {target} not found" if action == "step" else f"Job {target} not found")
     else:
@@ -477,6 +484,19 @@ class AllocationCLI(unittest.TestCase):
         found, report = self.run_cli()
         self.assertRefused((found, report), "slurm_pid2jobid error: Invalid job id specified")
         self.assertIsNone(report["hint"])
+
+    def test_an_empty_reply_is_a_retryable_read_unless_the_hostlist_is_invalid(self):
+        for action in ("job", "hosts", "node", "pidinfo"):
+            with self.subTest(action=action):
+                self.data["empty"] = {action: "some diagnostic\n"}
+                outcome = self.run_cli()
+                message = f"allocation {action}: empty reply (exit 0). some diagnostic"
+                self.assertRefused(outcome, message, "malformed_read")
+                self.assertEqual(outcome[1]["hint"], "retry once after 60 s")
+        del self.data["empty"]
+        outcome = self.run_cli("--hostlist", "demo[1-2")
+        self.assertRefused(outcome, "Invalid hostlist: demo[1-2")
+        self.assertIsNone(outcome[1]["hint"])
 
     def test_scheduler_timeout_is_a_read_timeout(self):
         (self.tmp / "sherlock-kit.toml").write_text("command_timeout = 2\n")
