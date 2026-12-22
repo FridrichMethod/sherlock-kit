@@ -799,7 +799,8 @@ class RefusalAndPushTests(TransferCase):
         source, target = self.tmp / "local", self.root / "pushed"
         self.write(source, {"a b.txt": "1\n", "deep/x": "2\n"})
         (source / "link").symlink_to("a b.txt")
-        os.utime(source / "deep/x", (1600000000, 1600000000))
+        for path in ("deep/x", "deep", "."):
+            os.utime(source / path, (1600000000, 1600000000))
         self.write(target, {"keep": "remote only\n"})
         code, body = self.shk("push", str(source), str(target))
         self.assertEqual((code, body["action"]), (0, "pushed"), body)
@@ -809,6 +810,8 @@ class RefusalAndPushTests(TransferCase):
         )
         self.assertTrue((target / "link").is_symlink())
         self.assertEqual((target / "deep/x").stat().st_mtime, 1600000000)
+        for path in ("deep", "."):  # only the owner of a directory may set its time
+            self.assertNotEqual((target / path).stat().st_mtime, 1600000000)
         calls = len(self.fake.calls())
         for remote in (self.tmp / "elsewhere", f"{self.root}-evil/x"):
             self.assertEqual(

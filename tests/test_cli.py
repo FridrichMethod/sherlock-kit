@@ -350,7 +350,7 @@ class DoctorTests(TempCase):
 
     def test_doctor_warns_about_an_rsync_that_push_and_pull_cannot_use(self):
         warning = (
-            "push and pull need rsync 3.0 or newer (--protect-args) first on PATH; "
+            "push and pull need rsync 3.1 or newer (--protect-args) first on PATH; "
             "the rsync that ships with macOS lacks it"
         )
         tools = install_fake_ssh(self.tmp).bin

@@ -152,10 +152,10 @@ def handle(args: argparse.Namespace, ctx: Context) -> Outcome:
             problems.append(exc.message)
     if report["executor"] == "ssh":  # a missing ssh shows up as the ssh_missing master state
         report["masters"] = _masters(settings, site, problems, warnings)
-        probe = ["rsync", "--protect-args", "--version"]
+        probe = ["rsync", "--protect-args", "--remote-option=--partial", "--version"]
         if executors.LocalExecutor().run(probe, timeout=10).status != "complete":
             warnings.append(
-                "push and pull need rsync 3.0 or newer (--protect-args) first on PATH; "
+                "push and pull need rsync 3.1 or newer (--protect-args) first on PATH; "
                 "the rsync that ships with macOS lacks it"
             )
     code = EXIT_UNREACHABLE if report["masters"].get("control", "running") != "running" else EXIT_OK

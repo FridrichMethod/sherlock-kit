@@ -108,6 +108,13 @@
   and the rerun continues it. The transfer ends with SIGTERM first and SIGKILL
   after at most 5 s.
 
+- `shk push` works when REMOTE, or a directory below it that LOCAL also has,
+  belongs to another member of the group. Every file arrived, but rsync could
+  not set the time of that directory, so each push ended in exit 1
+  `transfer_failed` (rsync exit 23), also after a rerun. Files still keep their
+  local modification times; directories no longer do. The local rsync must be
+  3.1 or newer.
+
 - `shk pull` no longer changes the permissions of an existing stage, and exit 1
   `stage_unwritable` is gone. An existing stage must be a real directory of the
   current user, else exit 3 `stage_untrusted`; directories inside it are no
@@ -126,9 +133,9 @@
   then `submit --resubmit`) inherited it, and the wait could end with
   `max_pending` long before the new job had pended that long.
 
-- `shk doctor` warns when the rsync on PATH lacks `--protect-args`, which `push`
-  and `pull` need, as the one that ships with macOS does. The exit code does not
-  change.
+- `shk doctor` warns when the rsync on PATH lacks an option that `push` and
+  `pull` need, `--protect-args` or `--remote-option`, as the one that ships with
+  macOS does. The exit code does not change.
 
 - `shk` keeps its exit code, without a traceback, when the reader of its output
   closes the pipe (`shk ... | head`). `config_required` names the exact

@@ -194,7 +194,7 @@ laptop, a changed network) after about three minutes (`ServerAliveCountMax` is 3
 by default). Without it such a master keeps answering `ssh -O check` and every
 command times out until TCP gives up; `ssh -O exit HOST` closes it.
 
-`shk push` and `shk pull` need rsync 3.0 or newer (`--protect-args`) first on
+`shk push` and `shk pull` need rsync 3.1 or newer (`--protect-args`) first on
 PATH. The rsync that ships with macOS lacks it: install another one, for example
 with `brew install rsync`. `shk doctor` warns when it is missing.
 

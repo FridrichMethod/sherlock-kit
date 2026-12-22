@@ -1687,7 +1687,8 @@ remotely.
 `remote_root` (`--anywhere` lifts that) and never deletes.
 
 - Pushed files keep their local modification times (`rsync -t`), so a re-push
-  skips unchanged files instead of rewriting them.
+  skips unchanged files instead of rewriting them. Directories do not keep
+  theirs, so REMOTE can be a group-writable directory of a labmate.
 - REMOTE's parent must already exist. Create a missing one first, for example
   `shk exec -- mkdir -p /scratch/users/USER/demo`.
 - Symlinks are sent as links, not as the files they point to. A link that
@@ -1773,8 +1774,9 @@ it with a new `--run-dir` (named in `status` and `wait` too) and pull from there
 configuration and both SSH masters. `--remote` also runs one read-only program
 on Sherlock.
 
-- An rsync without `--protect-args`, which `push` and `pull` need, is a warning
-  and does not change the exit code. It is checked only with the ssh executor.
+- An rsync without `--protect-args` or `--remote-option`, which `push` and `pull`
+  need, is a warning and does not change the exit code. It is checked only with
+  the ssh executor.
 - It checks the site of the command. A `site_mismatch` is a problem (exit 1)
   with `executor` null, `masters` `{}` and no remote run; with an invalid
   configuration it checks the defaults of the site that `--site` names.
