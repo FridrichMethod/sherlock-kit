@@ -595,6 +595,15 @@ class StatusCancelOccupancyFlows(Flow):
         refused = self.shk("status", "--name", out["name"], "--since", "0")[1]
         self.assertEqual(refused["error"], "spec_invalid")
 
+    def test_a_held_element_shows_beside_the_unstarted_ones(self):
+        job = int(self.submit("--array", "4", partition="owners")[1]["job_id"])
+        self.slurm.set(job, "RUNNING", "RUNNING")
+        self.slurm.requeue(job, 1, held=True)
+        self.assertEqual(
+            self.entry()["current"]["tasks"]["by_state"],
+            {"PENDING": 2, "REQUEUE_HOLD": 1, "RUNNING": 1},
+        )
+
     def test_a_fragmented_pending_set_reads_whole_in_status_and_cancel(self):
         job = int(self.submit("--array", "40%2")[1]["job_id"])
         self.slurm.set(job, *("COMPLETED" if index % 3 == 0 else None for index in range(40)))

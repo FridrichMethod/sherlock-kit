@@ -144,6 +144,27 @@ class ControlLookupTests(DetailsFlow):
         self.assertEqual([job["job_id"] for job in report["jobs"]], ["7100"])
         self.assertTrue(report["complete"])
 
+    def test_a_held_element_inside_the_pending_row_keeps_its_record(self):
+        self.canned(
+            queue=[
+                queue("7100_0", "7101", "RUNNING", nodes="sh01-01n01"),
+                queue("7100_1", "7102", "REQUEUE_HOLD"),
+                queue("7100_2", "7100", "PENDING"),
+                queue("7100_3", "7100", "PENDING"),
+            ],
+            accounting=[account("7100_0", "7101", "RUNNING")],
+            jobs=[
+                record("7100", array="7100", task="2-3"),
+                record("7101", array="7100", task="0", state="RUNNING"),
+                record("7102", array="7100", task="1", state="REQUEUE_HOLD"),
+            ],
+        )
+        report = self.details("--task", "train-a")[1]["details"]
+        self.assertEqual([row["job_id"] for row in report["queue"]], ["7100_0", "7100_[1-3]"])
+        self.assertEqual([job["job_id"] for job in report["jobs"]], ["7100", "7101", "7102"])
+        self.assertEqual(report["jobs"][-1]["fields"]["JobState"], "REQUEUE_HOLD")
+        self.assertTrue(report["complete"])
+
     def test_all_mode_reads_control_records_only_for_listed_names(self):
         other = spec.job_name("other", "default", "x")
         self.canned(
