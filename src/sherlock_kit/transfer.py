@@ -23,6 +23,7 @@ the digest of the SHA256SUMS it just read with the receipt, reads no file of LOC
 validator, and so rests on the receipt of the earlier pull.
 
 manifest: write DIR/SHA256SUMS locally (inside jobs, no network), sha256sum-compatible and sorted.
+A file named SHA256SUMS is never listed, at any depth; `skipped` names the ones below DIR's top.
 
 The DTN refuses options that alter its restricted rsync server command. Pull's --chmod=Du+rwx is
 receiver-local: it keeps incoming directories writable without changing file permissions or the
@@ -573,12 +574,12 @@ def manifest(args: argparse.Namespace, _ctx: Context) -> Outcome:
     files: list[str] = []
     skipped: list[str] = []
     for path, entry in _walk(root, skip_reserved=True):
-        if entry.is_dir(follow_symlinks=False) or entry.name == SUMS:
+        if entry.is_dir(follow_symlinks=False) or path == SUMS:
             continue
-        if entry.is_file(follow_symlinks=False):
+        if entry.is_file(follow_symlinks=False) and entry.name != SUMS:
             files.append(path)
-        else:
-            skipped.append(path)  # symlinks and special files, as `find -type f` leaves them out
+        else:  # symlinks, special files and a deeper SHA256SUMS, as the one-liner leaves them out
+            skipped.append(path)
     names = sorted(files)
     text = "".join(f"{_digest(root / name)}  {name}\n" for name in names)
     temporary = root / f"{RESERVED_PREFIX}-{SUMS}"
