@@ -25,7 +25,9 @@ meanwhile, so affinity is not part of its identity.
 The command reads actual Slurm job, optional numeric step and local node
 records with fixed POSIX shell programs, all within the configured
 `command_timeout` (default 60 seconds). Every reply line is one record, parsed
-strictly: malformed or duplicate fields fail. A reply may hold several records:
+strictly: malformed records fail. The first occurrence of a field counts,
+because later free text (`SubmitLine`, `Comment`) may repeat it; a `KEY=` inside
+a job or step name is not told apart. A reply may hold several records:
 `scontrol show job N` for the array element that keeps the array's meta record
 (`JobId` equal to `ArrayJobId`) also returns every sibling element. The proof
 keeps only the one record whose `JobId` is the selected `N`, or whose
@@ -72,9 +74,12 @@ own text. A Slurm controller that does not answer exits 1 (`malformed_read`)
 with the hint to retry once after 60 seconds; the recognized messages are
 `Unable to contact slurm controller`,
 `Socket timed out on send/recv operation` and
-`Zero Bytes were transmitted or received`. A collection that exceeds
+`Zero Bytes were transmitted or received`. An empty reply with exit 0 is
+`malformed_read` with the same hint, except for an invalid host list
+(`allocation_invalid`). A collection that exceeds
 `command_timeout` exits 4 (`timeout`), like every other read. Neither means the
-PID is outside the job.
+PID is outside the job: in a job script repeat the command once after 60 seconds
+before giving up the allocation.
 
 | Object | Fields |
 |---|---|

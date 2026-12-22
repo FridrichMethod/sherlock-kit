@@ -7,7 +7,8 @@ install can still use pip or uv. [Marlowe](#marlowe) covers the second site.
 ## User installation
 
 Use a persistent Python 3.11 or newer and Git on a POSIX host. On each host,
-run a reviewed copy of [install.sh](../install.sh) with `sh install.sh`.
+run a reviewed copy of [install.sh](../install.sh) with `sh install.sh`. It uses
+the first `python3` on PATH, which must start without a loaded module.
 The installer stands alone. It always fetches the latest `main` from GitHub,
 including untagged commits. It needs no checkout, build environment, package
 manager, SSH credentials or cluster login. Users of the
@@ -29,7 +30,8 @@ manager, SSH credentials or cluster login. Users of the
   The launcher uses the absolute Python interpreter selected at installation,
   independent of the calling project's packages. Choose an interpreter
   accessible on compute nodes and keep it available while jobs use it.
-- A concurrent installer exits 75. Foreign destinations and local changes
+- While another installer runs, a second one says so and exits 75: retry when
+  the first has finished. Foreign destinations and local changes
   to a snapshot selected for reuse stop installation with exit 3. Inspect
   the reported path and keep or relocate your own files before retrying.
   A failed fetch or validation leaves the previous selection intact.
@@ -140,12 +142,14 @@ can use its absolute path if that environment remains unchanged.
 shk=/path/to/selected/bin/shk
 "$shk" manifest /path/to/run/out
 "$shk" --executor local --project-dir /path/to/project status --all
-"$shk" --executor local allocation --pid "$WORKER_PID" --job-id "$SLURM_JOB_ID"
+prove() { "$shk" --executor local allocation --pid "$WORKER_PID" --job-id "$SLURM_JOB_ID"; }
+prove || { sleep 60; prove; }
 "$shk" --executor local requeue --self --expect-name "$SHK_NAME"
 ```
 
 A local controller uses that same absolute path for its authorized `submit` and
-status calls. Allocation evidence requires the actual worker PID; self-requeue
+status calls. Allocation evidence requires the actual worker PID, and one retry
+after 60 seconds covers a controller that is briefly slow; self-requeue
 requires the job identity, partition and checkpoint/retry conditions documented
 in [release and requeue](cli.md#release-and-requeue). These examples do not
 allocate resources or authorize a workload; see
@@ -182,6 +186,10 @@ above. Open both masters yourself first (`ssh sherlock-plain`,
 `ssh -fN sherlock-dtn`), then run `shk doctor` from the project directory: it
 checks Python, ssh, rsync, the configuration and both masters without changing
 anything.
+
+`shk push` and `shk pull` need rsync 3.0 or newer (`--protect-args`) first on
+PATH. The rsync that ships with macOS lacks it: install another one, for example
+with `brew install rsync`. `shk doctor` warns when it is missing.
 
 On Sherlock itself `shk` needs no master: the same programs run locally, as
 [Configuration](cli.md#configuration) describes.
@@ -313,7 +321,8 @@ of dialing. Replace the placeholder with the selected absolute path.
 
 ```sh
 shk=/path/to/selected/bin/shk
-"$shk" --site marlowe --executor local allocation --pid "$WORKER_PID" --job-id "$SLURM_JOB_ID"
+prove() { "$shk" --site marlowe --executor local allocation --pid "$WORKER_PID" --job-id "$SLURM_JOB_ID"; }
+prove || { sleep 60; prove; }
 "$shk" --site marlowe --executor local status --job-id "$SLURM_JOB_ID"
 "$shk" --site marlowe --executor local requeue --self --expect-name "$SHK_NAME"
 "$shk" --site marlowe --executor local --project-dir /projects/m000000/USER/demo/marlowe submit --task stage-2 --script /projects/m000000/USER/demo/stage-2.sh --partition preempt --cpus 8 --mem 64G --gpus 1 --time 2h --after-ok "$SLURM_JOB_ID"
