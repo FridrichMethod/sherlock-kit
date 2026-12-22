@@ -209,6 +209,13 @@ class HomeInstallTests(unittest.TestCase):
         self.sync()
         self.sync(1, FAIL_GIT="1")
         self.check_active(self.first)
+        cli = self.upstream / "src/sherlock_kit/cli.py"
+        working = cli.read_text()
+        cli.write_text('raise SystemExit("broken")\n')
+        self.publish()
+        self.sync(1)
+        self.check_active(self.first)
+        cli.write_text(working)
         (self.upstream / "src/sherlock_kit/data/skills/sherlock-kit-marlowe/SKILL.md").unlink()
         self.publish()
         self.sync(1)
