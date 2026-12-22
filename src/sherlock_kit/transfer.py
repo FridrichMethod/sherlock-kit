@@ -287,11 +287,6 @@ def _validate(settings: ProjectConfig, name: str, stage: Path) -> None:
 # Paths -------------------------------------------------------------------------------------------
 
 
-def _settings(ctx: Context) -> ProjectConfig:
-    """The configuration or the site's defaults; a --site of another site is site_mismatch."""
-    return ctx.settings
-
-
 def _remote(path: str) -> str:
     """REMOTE without its trailing "/"; absolute and free of "..".
 
@@ -490,7 +485,7 @@ def push(args: argparse.Namespace, ctx: Context) -> Outcome:
     if not local.is_dir():
         raise ShkError(EXIT_LOCAL, "local_missing", f"LOCAL {args.local} is not a directory")
     options, target = ctx.data_executor().rsync_args(remote)  # preflight; refused on the cluster
-    _rsync([*PUSH, *options, "--", f"{local}/", f"{target}/"], _settings(ctx).transfer_timeout)
+    _rsync([*PUSH, *options, "--", f"{local}/", f"{target}/"], ctx.settings.transfer_timeout)
     return Outcome({"action": "pushed", "local": str(local), "remote": remote, "target": target})
 
 
@@ -501,7 +496,7 @@ def _owned_by_me(path: Path) -> bool:
 
 def pull(args: argparse.Namespace, ctx: Context) -> Outcome:
     """`shk pull REMOTE LOCAL`: fetch, verify, validate and promote what SHA256SUMS lists."""
-    remote, settings = _remote(args.remote), _settings(ctx)
+    remote, settings = _remote(args.remote), ctx.settings
     if args.validate is not None and args.validate not in settings.validators:
         raise ShkError(
             EXIT_LOCAL,
