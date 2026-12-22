@@ -472,7 +472,7 @@ def _job(rows: list[Row], known_count: int | None) -> Job:
     """
     single = not any(row.array for row in rows)
     own = rows if single else [row for row in rows if row.array]
-    unseen = len(own) < len(rows) and not known_count and all(row.explicit for row in own)
+    unseen = len(own) < len(rows) and all(row.explicit for row in own)
     deciding, accounted, restarts = _deciding_rows(own)
     width = max(deciding) + 1
     if single:
