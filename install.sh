@@ -121,8 +121,8 @@ def missing_links(home, current):
     elif current.exists():
         conflict(current)
     links = {directory(home, ".local/bin") / "shk": current / "bin/shk"}
-    for client in (".codex", ".claude"):
-        folder = directory(home, client + "/skills")
+    for relative in (".agents/skills", ".claude/skills"):  # Codex and Claude Code
+        folder = directory(home, relative)
         for skill in SKILLS:
             links[folder / skill] = current / PACKAGE / "data/skills" / skill
     missing = {}

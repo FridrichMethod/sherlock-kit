@@ -18,8 +18,9 @@ manager, SSH credentials or cluster login. Users of the
 - Put `~/.local/bin` on PATH. Check `command -v shk` and `shk --version`.
   A project environment with its own `shk` first on PATH takes precedence.
   Use `"$HOME/.local/bin/shk"` to select the user install explicitly.
-- Both `~/.codex/skills/` and `~/.claude/skills/` receive the
-  `sherlock-kit` and `sherlock-kit-marlowe` skill directories. Read
+- Both `~/.agents/skills/` (Codex) and `~/.claude/skills/` (Claude Code)
+  receive the `sherlock-kit` and `sherlock-kit-marlowe` skill directories. The
+  installer leaves everything else in those folders alone. Read
   `shk rules workstation` or `shk rules cluster` with the selected executable.
   For Marlowe add `--site marlowe` before `rules`. No global rules files,
   project files or shell profiles are written.

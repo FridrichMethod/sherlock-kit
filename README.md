@@ -87,9 +87,9 @@ sh install.sh
 ```
 
 Keep `~/.local/bin` on PATH. The installer also links the Sherlock and Marlowe
-skills under both `~/.codex/skills/` and `~/.claude/skills/`. Each project
-supplies its configuration (step 2 below). A venv or Conda install still works
-when a project wants its own CLI. See
+skills under `~/.agents/skills/` for Codex and `~/.claude/skills/` for Claude
+Code. Each project supplies its configuration (step 2 below). A venv or Conda
+install still works when a project wants its own CLI. See
 [Installation and connection](docs/install.md) for the install choices and
 how to select a stable executable for jobs.
 

@@ -39,7 +39,7 @@ class HomeInstallTests(unittest.TestCase):
         self.cli = self.home / ".local/bin/shk"
         self.skills = [
             self.home / client / "skills" / name
-            for client in (".codex", ".claude")
+            for client in (".agents", ".claude")
             for name in SKILLS
         ]
         self.upstream = self.tmp / "origin"
@@ -139,7 +139,7 @@ class HomeInstallTests(unittest.TestCase):
             self.assertTrue(skill.is_dir())
             source = self.upstream / "src/sherlock_kit/data/skills" / skill.name / "SKILL.md"
             self.assertEqual((skill / "SKILL.md").read_bytes(), source.read_bytes())
-        self.assertFalse((self.home / ".agents").exists())
+        self.assertEqual(sorted(os.listdir(self.home)), [".agents", ".claude", ".local"])
         self.assertFalse((self.home / ".claude/rules").exists())
         self.assertEqual(list(self.root.rglob("__pycache__")), [])
 
@@ -249,6 +249,22 @@ class HomeInstallTests(unittest.TestCase):
                 self.assertFalse(any(f.is_symlink() for f in [self.cli, *self.skills]))
                 path.unlink()
 
+    def test_skills_of_other_tools_in_the_same_folder_are_left_alone(self):
+        folder = self.home / ".agents/skills"
+        (folder / "other/nested").mkdir(parents=True)
+        (folder / "other/nested/SKILL.md").write_text("theirs")
+        (folder / "linked").symlink_to(self.tmp / "missing")
+        folder.chmod(0o755)
+        self.sync()
+        (self.upstream / "src/sherlock_kit/extra").write_text("new commit")
+        latest = self.publish()
+        self.sync()
+        self.check_active(latest)
+        self.assertEqual(sorted(os.listdir(folder)), ["linked", "other", *SKILLS])
+        self.assertEqual((folder / "other/nested/SKILL.md").read_text(), "theirs")
+        self.assertEqual((folder / "linked").readlink(), self.tmp / "missing")
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o755)
+
     def test_foreign_link_created_during_fetch_is_preserved(self):
         self.sync()
         previous = self.cli.resolve()
@@ -261,13 +277,16 @@ class HomeInstallTests(unittest.TestCase):
         self.assertEqual(self.cli.resolve(), previous)
 
     def test_symlink_parent_and_dangling_launcher_are_refused(self):
-        folder = self.home / ".claude"
         other = self.tmp / "elsewhere"
         other.mkdir()
-        folder.symlink_to(other)
-        self.sync(3)
-        self.assertEqual(list(other.iterdir()), [])
-        folder.unlink()
+        for name in (".agents/skills", ".claude"):
+            with self.subTest(folder=name):
+                folder = self.home / name
+                folder.parent.mkdir(exist_ok=True)
+                folder.symlink_to(other)
+                self.assertIn(str(folder), self.sync(3).stderr)
+                self.assertEqual(list(other.iterdir()), [])
+                folder.unlink()
         self.cli.symlink_to(other / "missing")
         self.sync(3)
         self.assertEqual(self.cli.readlink(), other / "missing")

@@ -8,6 +8,10 @@
 - The skills no longer name the oldest release for a command: a missing command
   or flag means that the installed `shk` is out of date.
 
+- `sh install.sh` now links both skills for Codex into `~/.agents/skills/`, the
+  user folder that Codex documents, and leaves the skills of other tools there
+  alone. The links for Claude Code stay in `~/.claude/skills/`.
+
 ## 0.18.0
 
 This release fixes what a full review of the code found, installs one CLI and
