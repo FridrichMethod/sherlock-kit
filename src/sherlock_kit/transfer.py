@@ -415,7 +415,7 @@ def _prepare_stage(stage: Path, entries: dict[str, str]) -> None:
         stage.mkdir(mode=0o700)
     except FileExistsError:
         # Only a stage that already existed can be planted (in a shared parent), and it would be
-        # promoted onto LOCAL. shk creates the root 0700, so nobody else can plant one below it.
+        # promoted onto LOCAL. shk creates the root 0700, so nobody else can plant anything in it.
         info = stage.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
             raise ShkError(
