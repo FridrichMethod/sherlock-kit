@@ -155,12 +155,7 @@ def preflight(built: spec.Spec, ctx: Context) -> Outcome:
     evidence: dict[str, Any] = {"returncode": code}
     for key, prefix in (("stdout", "SHK_OUTHEX|"), ("stderr", "SHK_ERRHEX|")):
         encoded = "".join(line.removeprefix(prefix) for line in lines if line.startswith(prefix))
-        try:
-            evidence[key] = bytes.fromhex(encoded).decode("utf-8", "replace")
-        except ValueError:
-            raise ShkError(
-                EXIT_LOCAL, "malformed_read", "invalid preflight output encoding"
-            ) from None
+        evidence[key] = bytes.fromhex(encoded).decode("utf-8", "replace")
     if code and (failure := transient("preflight", evidence["stderr"])):
         raise failure
     cadence = _cadence(ctx)

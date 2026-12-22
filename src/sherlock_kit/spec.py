@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -47,12 +48,15 @@ CLOCK_TIME = re.compile(r"([0-9]+):([0-5][0-9]):([0-5][0-9])")
 ARRAY = re.compile(r"([0-9]+)(?:%([0-9]+))?")
 JOB_ID = re.compile(r"[1-9][0-9]*(?:_[0-9]+)?")  # one --after-ok value: N or N_TASK
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")  # no ",": it rides in --export
-# #SBATCH options that shk sets on the command line or that would bypass the profile.
+# #SBATCH options that shk sets on the command line, that sbatch refuses beside those, or that
+# would bypass the profile.
 DENIED_LONG = (
     "account",
     "exclude",
     "gres",
     "gpus",
+    "cpus-per-gpu",
+    "tres-per-task",
     "partition",
     "array",
     "dependency",
@@ -184,7 +188,7 @@ def array(text: str) -> Array:
 
 def run_directory(value: str | None, config: ProjectConfig, name: str) -> str:
     """--run-dir, else <remote_root>/runs/<name>: absolute, [A-Za-z0-9_./-] only, no '..'."""
-    run = (value or f"{config.remote_root}/runs/{name}").rstrip("/")
+    run = (f"{config.remote_root}/runs/{name}" if value is None else value).rstrip("/")
     if not RUN_DIR.fullmatch(run) or ".." in run.split("/"):
         raise _invalid(f"--run-dir {run!r} must be absolute, [A-Za-z0-9_./-] only, without '..'")
     return run
@@ -221,7 +225,10 @@ def denied(word: str, owned: tuple[str, ...] = DENIED_LONG) -> bool:
         option = word[2:].partition("=")[0]
         if not option:
             return False
-        return option.startswith("gpus") or any(name.startswith(option) for name in owned)
+        # --mem-per-* conflicts with shk's --mem; as a name in owned it would also deny --mem.
+        return option.startswith(("gpus", "mem-per-")) or any(
+            name.startswith(option) for name in owned
+        )
     if word.startswith("-"):
         flags = word[1:].lstrip(FLAGS_WITHOUT_VALUE)
         return bool(flags) and flags[0] in DENIED_SHORT
@@ -370,7 +377,7 @@ def resources(
         prefer=optional_text("prefer", args.prefer),
         signal=optional_text("signal", args.signal),
         after_ok=after_ok(args.after_ok),
-        after_corr=after_corr(getattr(args, "after_corr", [])),
+        after_corr=after_corr(args.after_corr),
         partitions=None if members is None else tuple(member.name for member in members),
     )
 
@@ -386,8 +393,10 @@ def sbatch_argv(
     """Sbatch options in the fixed 0.4.0 order; submit.sh appends the staged script path.
 
     A submission token reaches the job as SHK_SUBMISSION_TOKEN and Slurm Comment; both it and
-    --hold come last, so the argv without them is the 0.4.0 one. An account (a site with an
-    account rule) follows --partition; without one the argv is that of a kit without sites.
+    --hold come last, so the argv without them is the 0.4.0 one, with one exception: several
+    GPUs for one task add --nodes=1 after -G, since Slurm could otherwise spread them over nodes
+    that the task does not run on. An account (a site with an account rule) follows --partition;
+    without one the argv is that of a kit without sites.
     """
     log = f"{run}/slurm-{'%A_%a' if wanted.array else '%j'}"
     argv = ["sbatch", "--parsable", f"--job-name={name}", f"--partition={wanted.partition}"]
@@ -408,6 +417,7 @@ def sbatch_argv(
     ]
     if wanted.gpus:
         argv += ["-G", str(wanted.gpus)]
+    argv += ["--nodes=1"] if wanted.gpus > 1 and wanted.tasks == 1 else []
     if wanted.constraint:
         argv.append(f"--constraint={wanted.constraint}")
     if wanted.prefer:
@@ -432,7 +442,9 @@ def sbatch_argv(
 
 def _git(root: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", "--no-optional-locks", "-C", str(root), *argv],
+        ["git", *argv],
+        cwd=root,
+        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},  # git before 2.15 has no option for it
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -492,7 +504,7 @@ def build(
     name = job_name(project, campaign, task)
     profile, members = partition_request(args.partition, site)
     wanted = resources(args, profile, members)
-    thread_budget = getattr(args, "cpu_thread_budget", None)
+    thread_budget = args.cpu_thread_budget
     thread_policy = cpu_threads.policy(
         config.cpu_thread_budget if thread_budget is None else thread_budget, wanted.cpus
     )

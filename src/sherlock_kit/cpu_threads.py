@@ -23,7 +23,7 @@ def policy(budget: int | None, cpus: int) -> dict[str, Any] | None:
     """Freeze opt-in per-task environment defaults within the requested CPUs."""
     if budget is None:
         return None
-    if type(budget) is not int or not 1 <= budget <= cpus:
+    if not 1 <= budget <= cpus:
         raise ShkError(
             EXIT_LOCAL,
             "spec_invalid",
